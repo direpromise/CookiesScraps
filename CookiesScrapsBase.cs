@@ -15,7 +15,7 @@ namespace CookiesScraps
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.2";
+        internal const string Version = "1.3.3";
 
         private readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
@@ -154,21 +154,21 @@ namespace CookiesScraps
                 hash = VariantHotbar.Fingerprint(stream);
             switch (hash)
             {
-                case "767C9615F43E9B6A346230792364CF4709217FDE848C09E11004E1B866D8F6ED":
+                case "CD6CC1A9C3FCAEA7A86CC21DC590A65F7E607C218FD5C2F1AB6456530E0D94BF":
                     VariantHotbar.Register(map, "Flashlight", 0); break;
-                case "87785B386A5DF9A191857EC817F8B526C74B65D79EAA56E1EF5F00054042E3D3":
+                case "3366B5C3209F881A58B5F805F91EEB73A8A8D6E2B3730C05DEC0CD1EB5B5F7AF":
                     VariantHotbar.Register(map, "Flashlight", 1); break;
-                case "819CD80FC0EB1AEE6DFE996055F02539AD1742C903E05A142AC3471727DE6330":
+                case "C476D7750F6DDA48EDA6A3AB495530CCB7604D7D3693F571DB64D76A6D3ECFCB":
                     VariantHotbar.Register(map, "ProFlashlight", 2); break;
-                case "013650898736D758303D2F6E2B6ADB38F013287441849B2D8AF8569C52A5E83D":
+                case "BA1A86AF4F5C2FB21561A06A2FB73FF55A15936B759C4C814224BABFEF75A891":
                     VariantHotbar.Register(map, "ProFlashlight", 3); break;
-                case "2195FCD7517F930F134D89A756CB6632B00932C3522F442B53FCEBE73739C1D4":
+                case "BD1CB39087D61182B9ED7F69DC43014F5EB6413C2DF9B64548E409656A1CEEBD":
                     VariantHotbar.Register(map, "StopSign", 4); break;
-                case "CE250B8FEA516DF398DC33028D86A583187EBAA3919C3E5F9EAF76D43ACC10FF":
+                case "8676F984F9D6DFC7C28A670CCA9D9EC993A1E2B38D6757BF005461BD3FA32273":
                     VariantHotbar.Register(map, "StopSign", 5); break;
-                case "C056B402BB60014ADCEDC1FB748F76526FA0775C60717F7BCBDF6C084C0E9C4C":
+                case "29F0852BA4A61E2417F43DFBD3DA5DDA0EC77CA789BF40A0F44579FBA89DAFD2":
                     VariantHotbar.Register(map, "YieldSign", 6); break;
-                case "BD272BBE711475F1AF9F2E6AF4FEBCE90DE704EC5E7D7D1672F429BEDFF296B1":
+                case "90C81926D3056D7D4883EF8E71F9BFAD6604A94EDDB139E46CE465C443570EC5":
                     VariantHotbar.Register(map, "YieldSign", 7); break;
             }
         }

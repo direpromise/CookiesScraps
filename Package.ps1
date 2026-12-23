@@ -34,6 +34,20 @@ foreach ($list in $lists) {
         $entries["$prefix/scraps/$texture"] = "$source/scraps/$texture"
     }
 }
+# Stock hotbar tiles are selected by the SHA-256 of the encoded texture.
+$registry = Get-Content -LiteralPath "$source/CookiesScrapsBase.cs" -Raw
+foreach ($path in $entries.Values) {
+    if ($path -notlike '*.png' -or $path -like '*icon.png') { continue }
+    if (!$registry.Contains((Get-FileHash -LiteralPath $path).Hash)) {
+        throw "Missing stock hotbar fingerprint for $path. Refresh the tile mapping."
+    }
+}
+
+# Count embedded art as well as loose files. Review the budget when adding new artwork.
+$art = @($entries.Values | Where-Object { $_ -like '*.png' }) + "$source/hotbar.png"
+$pngBytes = ($art | ForEach-Object { (Get-Item -LiteralPath $_).Length } | Measure-Object -Sum).Sum
+if ($pngBytes -gt 295KB) { throw "PNG assets exceed 295 KiB ($pngBytes bytes). Check lossless compression." }
+
 foreach ($path in $entries.Values) {
     $file = Get-Item -LiteralPath $path -Force
     if ($file.PSIsContainer -or $file.Length -eq 0 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -46,6 +60,7 @@ if ([BitConverter]::ToString($icon, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A' -or
     throw 'Thunderstore requires a 256 by 256 PNG icon.'
 }
 
+$compression = if ([Enum]::GetNames([IO.Compression.CompressionLevel]) -contains 'SmallestSize') { [IO.Compression.CompressionLevel]::SmallestSize } else { [IO.Compression.CompressionLevel]::Optimal }
 $out = Join-Path $source 'dist'
 [IO.Directory]::CreateDirectory($out) | Out-Null
 $path = Join-Path $out "ChocolateCookies-$name-$version.zip"
@@ -55,7 +70,7 @@ try {
     try {
         foreach ($entry in $entries.GetEnumerator()) {
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                $zip, $entry.Value, $entry.Key, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+                $zip, $entry.Value, $entry.Key, $compression) | Out-Null
         }
     } finally { $zip.Dispose() }
     [IO.File]::Move($stage, $path, $true)

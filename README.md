@@ -20,11 +20,11 @@ Have an idea for a sign or flashlight? Come show me in our Discord server!
 
 ---
 
-# 👇 Currently added 👇 [1.3.2]
+# 👇 Currently added 👇 [1.3.3]
 
 ## 🛑 Stop Signs
 
-- Cookie Sign 🍪
+- Cookie Sign 🍪 Now with a pixel art cookie on the sign and in your hotbar!
 - Kirby Sign ⭐
 
 ## ⚠️ Yield Signs
