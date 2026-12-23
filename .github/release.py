@@ -1,4 +1,4 @@
-"""Decide whether an already validated main push is a new Thunderstore release."""
+"""Allow a main version increase or an explicit, matching manual release."""
 import json
 import os
 import re
@@ -35,7 +35,29 @@ def should_publish(before):
     return current > previous
 
 
+def release_requested():
+    if os.environ["GITHUB_REF"] != "refs/heads/main":
+        return False
+    event = os.environ["GITHUB_EVENT_NAME"]
+    if event == "push":
+        return should_publish(os.environ["BEFORE"])
+    requested = os.environ.get("PUBLISH_VERSION", "").strip()
+    if event != "workflow_dispatch" or not requested:
+        return False
+    manifest = json.loads(Path("manifest.json").read_text(encoding="utf-8-sig"))
+    if requested != manifest["version_number"]:
+        raise ValueError("Enter the exact version from main's manifest.json to publish.")
+    return True
+
+
 if __name__ == "__main__":
-    decision = should_publish(os.environ["BEFORE"])
+    decision = release_requested()
+    if not decision:
+        print("::notice::ZIP validated. This run does not publish to Thunderstore.")
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print("### Validation only", file=summary)
+            print("The ZIP is attached. No Thunderstore release was requested.", file=summary)
+            print("To publish, increase the version on main or run this workflow "
+                  "on main with the exact unpublished version.", file=summary)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"publish={str(decision).lower()}", file=output)

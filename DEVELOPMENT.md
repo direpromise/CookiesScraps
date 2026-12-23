@@ -22,6 +22,6 @@ dotnet build .\CookiesScraps.csproj -c Release `
 
 Set the repository Actions secret `TS_KEY` to a [Thunderstore service account token](https://github.com/thunderstore-io/thunderstore-cli/wiki#authentication) for the `ChocolateCookies` team. Keep the token out of the checkout.
 
-Pull requests to `main` and manual runs only validate the package and attach a ZIP. The first push that installs the workflow establishes the baseline. After that, pushing or merging a higher `version_number` to `main` publishes the validated ZIP to the Lethal Company community. The comparison uses the branch tip before the push, including for multi-commit pushes. Equal versions skip publishing and decreases fail the check.
+Pull requests, ordinary pushes and manual runs with a blank version validate the package and attach a ZIP. The first push that installs the workflow establishes the baseline. After that, pushing or merging a higher `version_number` to `main` publishes the validated ZIP to the Lethal Company community. The comparison uses the branch tip before the push, including for multi-commit pushes. Equal versions skip publishing and decreases fail the check.
 
-If a release fails for a missing token, add the secret and rerun the failed push job after checking that the version is still unpublished. A new push at the same version will skip publishing.
+To publish a previously validated version, first check that it is absent on Thunderstore. Open **Actions → Thunderstore → Run workflow**, select **main** and enter the exact `version_number` from `manifest.json`. A mismatched version fails before upload. If the job fails for a missing token, add the secret and rerun the failed job.
