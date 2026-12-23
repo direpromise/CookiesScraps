@@ -1,0 +1,30 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <LethalCompanyDir Condition="'$(LethalCompanyDir)' == ''">$(MSBuildProgramFiles32)\Steam\steamapps\common\Lethal Company</LethalCompanyDir>
+    <GameManaged Condition="'$(GameManaged)' == ''">$(LethalCompanyDir)\Lethal Company_Data\Managed</GameManaged>
+    <BepInExCore Condition="'$(BepInExCore)' == ''">$(LethalCompanyDir)\BepInEx\core</BepInExCore>
+    <LethalConfigDll Condition="'$(LethalConfigDll)' == ''">$(LethalCompanyDir)\BepInEx\plugins\LethalConfig\LethalConfig.dll</LethalConfigDll>
+    <AssemblySearchPaths>{HintPathFromItem};{TargetFrameworkDirectory};$(GameManaged);$(BepInExCore);{RawFileName}</AssemblySearchPaths>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)VariantRoll.cs" Link="VariantRoll.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)PluginStartup.cs" Link="PluginStartup.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ModMenu.cs" Link="ModMenu.cs" />
+    <Reference Include="LethalConfig" HintPath="$(LethalConfigDll)" Private="false" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)\icon.png" LogicalName="icon.png" />
+    <Reference Include="UnityEngine.ImageConversionModule" Private="false" />
+    <Reference Include="0Harmony;BepInEx;Assembly-CSharp;Unity.Netcode.Runtime;UnityEngine;UnityEngine.CoreModule" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckGameLibraries" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(GameManaged)\Assembly-CSharp.dll')" Text="Set LethalCompanyDir to the installed game directory." />
+    <Error Condition="!Exists('$(BepInExCore)\BepInEx.dll') or !Exists('$(BepInExCore)\0Harmony.dll')" Text="Set BepInExCore to the BepInEx 5 core directory." />
+    <Error Condition="!Exists('$(LethalConfigDll)')" Text="Set LethalConfigDll to the path to LethalConfig.dll." />
+  </Target>
+</Project>

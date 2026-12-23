@@ -1,0 +1,23 @@
+# Build and editor output
+bin/
+obj/
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.lnk
+*.url
+*.pdb
+*.zip
+*.log
+dist/
+.env
+.env.*
+desktop.ini
+Thumbs.db
+.DS_Store
+
+# Only the tested mod DLL belongs in the package.
+*.dll
+!/CookiesScraps.dll

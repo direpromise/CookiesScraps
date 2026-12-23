@@ -1,0 +1,101 @@
+#Requires -Version 7.0
+# Package the tested release DLL and only the assets it loads.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$name = 'CookiesScraps'
+$source = $PSScriptRoot
+$manifest = Get-Content -LiteralPath "$source/manifest.json" -Raw | ConvertFrom-Json
+$version = [string]$manifest.version_number
+if ($manifest.name -cne $name -or $version -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+    throw 'Expected the repository package name and a three-part version.'
+}
+[xml]$project = Get-Content -LiteralPath "$source/$name.csproj" -Raw
+$dll = [Reflection.AssemblyName]::GetAssemblyName("$source/$name.dll")
+if ($project.Project.PropertyGroup.Version -cne $version -or $dll.Name -cne $name -or $dll.Version.ToString(3) -cne $version) {
+    throw "The project, manifest and release DLL must all be $name $version."
+}
+$code = Get-Content -LiteralPath "$source/CookiesScrapsBase.cs" -Raw
+if ($code -cnotmatch ('const\s+string\s+(?:modVersion|Version)\s*=\s*"' + [regex]::Escape($version) + '"')) {
+    throw "The source plugin version must be $version."
+}
+if ($manifest.description.Length -gt 250) { throw 'The Thunderstore description exceeds 250 characters.' }
+$entries = [ordered]@{}
+foreach ($file in 'manifest.json', 'README.md', 'icon.png') { $entries[$file] = "$source/$file" }
+if (Test-Path -LiteralPath "$source/LICENSE") { $entries['LICENSE'] = "$source/LICENSE" }
+$prefix = "BepInEx/plugins/$name"
+$entries["$prefix/$name.dll"] = "$source/$name.dll"
+$lists = @(Get-ChildItem -LiteralPath "$source/scraps" -File -Filter '*.json' | Sort-Object Name)
+if (!$lists.Count) { throw 'No skin definitions.' }
+foreach ($list in $lists) {
+    $entries["$prefix/scraps/$($list.Name)"] = $list.FullName
+    foreach ($skin in (Get-Content -LiteralPath $list.FullName -Raw | ConvertFrom-Json)) {
+        $texture = $skin.texture
+        if ($texture -notmatch '^[^/\\:]+\.png$') { throw "Invalid skin texture $texture" }
+        $entries["$prefix/scraps/$texture"] = "$source/scraps/$texture"
+    }
+}
+foreach ($path in $entries.Values) {
+    $file = Get-Item -LiteralPath $path -Force
+    if ($file.PSIsContainer -or $file.Length -eq 0 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Invalid package input $path"
+    }
+}
+$icon = [IO.File]::ReadAllBytes("$source/icon.png")
+if ([BitConverter]::ToString($icon, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A' -or
+    [BitConverter]::ToString($icon, 16, 8) -ne '00-00-01-00-00-00-01-00') {
+    throw 'Thunderstore requires a 256 by 256 PNG icon.'
+}
+
+$out = Join-Path $source 'dist'
+[IO.Directory]::CreateDirectory($out) | Out-Null
+$path = Join-Path $out "ChocolateCookies-$name-$version.zip"
+$stage = Join-Path $out ([IO.Path]::GetRandomFileName())
+try {
+    $zip = [IO.Compression.ZipFile]::Open($stage, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($entry in $entries.GetEnumerator()) {
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, $entry.Value, $entry.Key, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally { $zip.Dispose() }
+    [IO.File]::Move($stage, $path, $true)
+} finally {
+    if ([IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
+}
+
+# tcli uploads this exact ZIP. Keep manifest.json as the only source of metadata.
+$metadata = @(
+    '[config]'
+    'schemaVersion = "0.0.1"'
+    '[package]'
+    'namespace = "ChocolateCookies"'
+    "name = " + (ConvertTo-Json $name -Compress)
+    "versionNumber = " + (ConvertTo-Json $version -Compress)
+    "description = " + (ConvertTo-Json $manifest.description -Compress)
+    "websiteUrl = " + (ConvertTo-Json $manifest.website_url -Compress)
+    'containsNsfwContent = false'
+    '[package.dependencies]'
+    foreach ($dependency in $manifest.dependencies) {
+        if ($dependency -cnotmatch '^([A-Za-z0-9_]+-[A-Za-z0-9_]+)-(\d+\.\d+\.\d+)$' -or
+            $Matches[1] -ieq "ChocolateCookies-$name") { throw "Invalid dependency $dependency" }
+        '"{0}" = "{1}"' -f $Matches[1], $Matches[2]
+    }
+    '[build]'
+    'icon = "../icon.png"'
+    'readme = "../README.md"'
+    'outdir = "./build"'
+    foreach ($entry in $entries.GetEnumerator()) {
+        if ($entry.Key -in 'manifest.json', 'README.md', 'icon.png') { continue }
+        $relative = [IO.Path]::GetRelativePath($source, $entry.Value).Replace('\', '/')
+        '[[build.copy]]'
+        "source = " + (ConvertTo-Json "../$relative" -Compress)
+        "target = " + (ConvertTo-Json $entry.Key -Compress)
+    }
+    '[publish]'
+    'repository = "https://thunderstore.io"'
+    'communities = ["lethal-company"]'
+    '[publish.categories]'
+    'lethal-company = ["mods", "clientside", "cosmetics", "asset-replacements"]'
+)
+Set-Content -LiteralPath "$out/thunderstore.toml" -Value $metadata -Encoding utf8NoBOM
+Write-Host "Created $path with $($entries.Count) files."

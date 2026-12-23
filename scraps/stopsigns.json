@@ -1,0 +1,12 @@
+[
+  {
+    "type": "StopSign",
+    "name": "Kirby Sign",
+    "texture": "StopSign1.png"
+  },
+  {
+    "type": "StopSign",
+    "name": "Cookie Sign",
+    "texture": "Biscuit.png"
+  }
+]

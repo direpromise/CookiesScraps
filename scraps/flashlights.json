@@ -1,0 +1,22 @@
+[
+  {
+    "type": "Flashlight",
+    "name": "BeamLight",
+    "texture": "Flashlight1.png"
+  },
+  {
+    "type": "Flashlight",
+    "name": "Sunset",
+    "texture": "Sunset.png"
+  },
+  {
+    "type": "ProFlashlight",
+    "name": "BeamLight Pro",
+    "texture": "ProFlashlight1.png"
+  },
+  {
+    "type": "ProFlashlight",
+    "name": "Sunset Pro",
+    "texture": "ProSunset.png"
+  }
+]

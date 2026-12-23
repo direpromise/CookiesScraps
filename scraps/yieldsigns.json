@@ -1,0 +1,12 @@
+[
+  {
+    "type": "YieldSign",
+    "name": "Starburst Sign",
+    "texture": "YieldSign1.png"
+  },
+  {
+    "type": "YieldSign",
+    "name": "Yeet Sign",
+    "texture": "Yeet.png"
+  }
+]
