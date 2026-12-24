@@ -102,7 +102,7 @@ namespace CookiesScraps
             bool names = CookiesScrapsBase.ShowNames.Value;
             if (chance == lastChance && value == lastValue && id == lastId && lastForced == group.Forced)
             {
-                if (names != showNames)
+                if (names != showNames || GoldenSigns.Special(current))
                     UpdateName(names);
                 return;
             }
@@ -110,9 +110,13 @@ namespace CookiesScraps
             lastId = id;
             lastChance = chance;
             lastForced = group.Forced;
-            Skin next = group.Forced ?? group.Choose(value, id, chance);
+            Skin next = GoldenSigns.Roll(item.itemProperties.name, value, id) ??
+                group.Forced ?? group.Choose(value, id, chance);
             if (next == current)
+            {
+                if (GoldenSigns.Special(current)) UpdateName(names);
                 return;
+            }
             if (surfaces == null)
                 FindSurfaces();
             if (surfaces.Count == 0)
@@ -133,7 +137,10 @@ namespace CookiesScraps
             {
                 if (scan.headerText != appliedName)
                     originalName = scan.headerText;
-                scan.headerText = appliedName = current.Name;
+                appliedName = current.Name;
+                if (GoldenSigns.Special(current) && item.IsServer && CookiesScrapsBase.HostBonus.Value)
+                    appliedName += " ($" + SignSale.Adjust(item, item.scrapValue) + " sale)";
+                scan.headerText = appliedName;
             }
             else if (appliedName != null)
             {
@@ -165,6 +172,35 @@ namespace CookiesScraps
             // Unity copies a block on assignment, so the scratch block can be reused.
             private static readonly MaterialPropertyBlock Block = new MaterialPropertyBlock();
             private Texture2D applied;
+            private bool goldApplied;
+
+
+            private SignGlitter glitter;
+            private MeshFilter modelFilter;
+            private Mesh originalMesh;
+
+            // A cookie preset can be turned off or swapped while the item is held.
+            // Only restore a mesh if our own replacement is still installed.
+            private bool SetCookieModel(bool enable)
+            {
+                if (modelFilter)
+                {
+                    bool ours = modelFilter.sharedMesh == CookieSignMesh.Model;
+                    if (enable && ours) return true;
+                    if (ours) modelFilter.sharedMesh = originalMesh;
+                    originalMesh = null;
+                    modelFilter = null;
+                }
+                if (!enable) return true;
+                if (slot != 0 || !renderer.TryGetComponent<MeshFilter>(out var filter)) return false;
+                var mesh = filter.sharedMesh;
+                if (!mesh || mesh.subMeshCount != 1) return false;
+                var cookie = CookieSignMesh.Model;
+                originalMesh = mesh;
+                modelFilter = filter;
+                filter.sharedMesh = cookie;
+                return true;
+            }
 
             internal Surface(MeshRenderer renderer, int slot)
             {
@@ -176,6 +212,22 @@ namespace CookiesScraps
             {
                 if (!renderer)
                     return;
+                var cookie = skin != null && skin.Type == "StopSign" && skin.Map == CookieSignMesh.Art;
+                if ((cookie || modelFilter) && !SetCookieModel(cookie))
+                    skin = null;
+                bool gold = GoldenSigns.Special(skin);
+                if (goldApplied && !gold)
+                {
+                    goldApplied = false;
+                    if (glitter) glitter.Remove();
+                    renderer.GetPropertyBlock(Block, slot);
+                    if (Block.GetTexture(BaseMap) == applied)
+                        renderer.SetPropertyBlock(original.isEmpty ? null : original, slot);
+                    applied = null;
+                    if (skin == null) return;
+                }
+                if (gold && !skin.Map)
+                    GoldenSigns.Prepare(skin, renderer.sharedMaterials[slot].GetTexture(BaseMap));
                 renderer.GetPropertyBlock(Block, slot);
                 if (skin == null)
                 {
@@ -188,7 +240,13 @@ namespace CookiesScraps
                     renderer.GetPropertyBlock(original, slot);
                 if (Block.isEmpty)
                     renderer.GetPropertyBlock(Block);
-                Block.SetTexture(BaseMap, skin.Map);
+                if (gold)
+                {
+                    if (!glitter) glitter = renderer.gameObject.AddComponent<SignGlitter>();
+                    goldApplied = true;
+                    glitter.Apply(renderer, Block, skin == GoldenSigns.Stop);
+                }
+                if (skin.Map) Block.SetTexture(BaseMap, skin.Map);
                 renderer.SetPropertyBlock(Block, slot);
                 applied = skin.Map;
             }

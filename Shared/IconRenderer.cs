@@ -55,7 +55,7 @@ namespace CookiesShared
                     filterMode = FilterMode.Trilinear
                 };
                 tex.ReadPixels(new Rect(0, 0, Size, Size), 0, 0, false);
-                Finish(tex, gift, sign, gold);
+                Finish(tex, gift, sign, gold, type == "YieldSign");
                 tex.Apply(true, true);
                 return tex;
             }
@@ -73,7 +73,7 @@ namespace CookiesShared
             }
         }
         // A little contrast keeps the three faces distinct at inventory scale.
-        private static void Finish(Texture2D tex, bool gift, bool sign, bool gold)
+        private static void Finish(Texture2D tex, bool gift, bool sign, bool gold, bool yieldSign)
         {
             var pixels = tex.GetPixels32();
             const float unit = 1f / Size;
@@ -108,7 +108,23 @@ namespace CookiesShared
                     pixels[i+Size].a == 255 || pixels[i-Size].a == 255))
                     pixels[i] = new Color32(31, 21, 29, 210);
             }
-            if (gold)
+            // Keep the highlights on the rim and clear of the lettering.
+            if (gold && sign)
+            {
+                if (yieldSign)
+                {
+                    Glint(pixels, 59, 114, 9);
+                    Glint(pixels, 100, 95, 7);
+                    Glint(pixels, 66, 70, 5);
+                }
+                else
+                {
+                    Glint(pixels, 48, 109, 10);
+                    Glint(pixels, 104, 75, 8);
+                    Glint(pixels, 66, 50, 6);
+                }
+            }
+            else if (gold)
             {
                 Glint(pixels, 33, 80, 11);
                 Glint(pixels, 104, 52, 8);

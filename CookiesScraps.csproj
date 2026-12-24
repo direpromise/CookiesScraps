@@ -1,16 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="Shared\Cookies.props" />
   <PropertyGroup>
-    <Version>1.3.3</Version>
+    <Version>1.3.4</Version>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Shared\VariantMemory.cs" Link="VariantMemory.cs" />
     <Compile Include="Shared\VariantStamp.cs" Link="VariantStamp.cs" />
+    <EmbeddedResource Include="Midas.pcm" LogicalName="Midas.pcm" />
     <EmbeddedResource Include="hotbar.png" LogicalName="hotbar.png" />
     <Compile Include="Shared\VariantHotbar.cs" Link="VariantHotbar.cs" />
     <Compile Include="Shared\IconRenderer.cs" Link="IconRenderer.cs" />
-    <Reference Include="UnityEngine.UI;UnityEngine.UIModule;Unity.Collections;Assembly-CSharp-firstpass" Private="false" />
-    <Compile Include="CookiesScrapsBase.cs;Patches\BaseItemPatch.cs" />
+    <Reference Include="UnityEngine.UI;UnityEngine.UIModule;UnityEngine.PhysicsModule;UnityEngine.AudioModule;Unity.Collections;Assembly-CSharp-firstpass" Private="false" />
+    <Compile Include="CookiesScrapsBase.cs;CookieSignMesh.cs;GoldenSigns.cs;SignGlitter.cs;SignHost.cs;Midas.cs;TrophyPose.cs;TrophyService.cs;Patches\BaseItemPatch.cs" />
     <Reference Include="Newtonsoft.Json" Private="false" />
     <Content Include="scraps\*.json;scraps\*.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

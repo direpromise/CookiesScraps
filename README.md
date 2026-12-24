@@ -16,21 +16,44 @@ Have an idea for a sign or flashlight? Come show me in our Discord server!
 - Gives your stop signs, yield signs & flashlights a chance to spawn with a different design! 😳
 - Look at your hotbar! You can tell which flashlight you picked up without switching slots. 🔦
 - It's client-side! You can join anybody, even if they don't have any mods installed.
-- Same damage, same prices, same batteries. Sadly, you still can't eat the Cookie Sign. 😔
+- Ordinary signs & flashlights work just like before. Sadly, you still can't eat the Cookie Sign. 😔
+
+## ✨ IS THAT A GOLDEN SIGN??
+
+Every Stop Sign and Yield Sign gets a **1% chance** to turn gold, even with a preset picked! Watch the edges sparkle and check your hotbar. ✨
+
+Hosting with CookiesScraps? Golden signs sell for **5×** their usual value before the Company buying rate. One hit with either golden sign takes out enemy AI, even enemies that normally ignore damage. No extra damage to players. Everyone in your lobby can use the bonuses, even if they don't have the mod.
+
+## 🗿 THE MIDAS TOUCH
+
+BONK! 🔔 A golden sign kill freezes the victim in gold, right down to their outfit. The statue tips over in the pose they were in when you hit them. 🏆
+
+- Both golden signs do it! Friends with CookiesScraps get the statue and the clang too.
+- No extra damage to crewmates. The one-hit bonus is for enemies only.
+- Hosting with CookiesScraps? Give it a couple seconds and that giant gold monster shrinks into a little statue you can take home! 🏆
+- Keep it on your ship or sell it at the Company for **$150** before the buying rate. One statue per enemy. Your crewmates still need a proper rescue! 🫡
+- Your friends with CookiesScraps see the same little statue, even after you save and reload. Anyone without it can still carry and sell a regular gold bar. Their scanner may show a different price until the next ship sync. The host handles the payout.
+- Under **LethalConfig → CookiesScraps → Golden signs**, turn off **Host sellable statues** to keep the big statues for the round, or change **Statue value** for future drops. No statue drops in challenge saves or on vanilla hosts.
+- The bees and locusts get their own little golden swarm. 🐝
+- Want some peace and quiet? Turn down **Midas impact volume** in **LethalConfig → CookiesScraps → Golden signs**. **Midas statues** toggles the visuals separately.
+
+Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, switch off one-hit kills or adjust the sale bonus. On a vanilla host the gold is cosmetic and the usual price and damage still apply.
 
 ---
 
-# 👇 Currently added 👇 [1.3.3]
+# 👇 Currently added 👇 [1.3.4]
 
 ## 🛑 Stop Signs
 
-- Cookie Sign 🍪 Now with a pixel art cookie on the sign and in your hotbar!
+- Cookie Sign 🍪 The whole thing is shaped like a pixel cookie now!
+- Golden Stop Sign ✨
 - Kirby Sign ⭐
 
 ## ⚠️ Yield Signs
 
 - Starburst Sign 💥
 - Yeet Sign 💨
+- Golden Yield Sign ✨
 
 ## 🔦 Flashlights
 

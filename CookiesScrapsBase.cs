@@ -15,11 +15,16 @@ namespace CookiesScraps
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.3";
+        internal const string Version = "1.3.4";
 
         private readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
-        internal static ConfigEntry<bool> ShowNames;
+        internal static ConfigEntry<bool> ShowNames, HostBonus, OneHit;
+        internal static ConfigEntry<int> Multiplier;
+        internal static ConfigEntry<bool> Statues, SellStatues;
+        internal static ConfigEntry<int> StatueValue;
+        internal static ConfigEntry<float> Impact;
+        internal static ConfigEntry<float> Glitter;
         private static ConfigEntry<string> preset;
         private const string Custom = "My chances";
 
@@ -38,7 +43,26 @@ namespace CookiesScraps
                 "My chances uses your sliders. Other presets temporarily override them without changing the saved values.",
                 new AcceptableValueList<string>(Custom, "All skins", "Originals", "Signs only", "Flashlights only",
                     "Cookie and Sunset", "Kirby and BeamLight")));
-            var controls = new List<ConfigEntryBase> { preset, icons, stable, ShowNames };
+            Glitter = Config.Bind("Golden signs", "Glitter intensity", 1f, new ConfigDescription(
+                "Local sparkle size on rare signs. Zero switches off the effect.",
+                new AcceptableValueRange<float>(0f, 2f)));
+            HostBonus = Config.Bind("Golden signs", "Host sale bonus", true,
+                "While hosting, pay extra for golden stop and yield signs. No effect when joining.");
+            Multiplier = Config.Bind("Golden signs", "Sale multiplier", 5, new ConfigDescription(
+                "Multiple of the original scrap value before the company buying rate. Host only.",
+                new AcceptableValueRange<int>(1, 20)));
+            OneHit = Config.Bind("Golden signs", "Host one-hit enemies", true,
+                "While hosting, golden melee hits kill enemy AI, including normally invulnerable enemies. No extra player damage.");
+            Statues = Config.Bind("Golden signs", "Midas statues", true,
+                "Show frozen gold victims and miniature statues. Turning this off shows standard gold bars for sellable statues.");
+            SellStatues = Config.Bind("Golden signs", "Host sellable statues", true,
+                "While hosting, drop one collectible gold statue per enemy killed with a golden sign. Crew bodies stay recoverable. Excludes challenge files.");
+            StatueValue = Config.Bind("Golden signs", "Statue value", 150, new ConfigDescription(
+                "Base value of new enemy statues before the Company buying rate. Host only.",
+                new AcceptableValueRange<int>(1, 1000)));
+            Impact = Config.Bind("Golden signs", "Midas impact volume", .75f, new ConfigDescription(
+                "Metallic clang on a golden sign kill. Set to zero for silence.", new AcceptableValueRange<float>(0f, 1f)));
+            var controls = new List<ConfigEntryBase> { preset, icons, stable, ShowNames, Glitter, HostBonus, Multiplier, OneHit, Statues, Impact, SellStatues, StatueValue };
             AddGroup("StopSign", "Stop signs", "StopSignTex", controls);
             AddGroup("YieldSign", "Yield signs", "YieldSignTex", controls);
             AddGroup("Flashlight", "Flashlights", "TinyFlashlightTex", controls);
@@ -64,9 +88,19 @@ namespace CookiesScraps
                         if (item.TryGetComponent<ScrapSkin>(out var skin)) skin.Refresh();
                     });
                 harmony.PatchAll(typeof(BaseItemPatch));
+                try { harmony.PatchAll(typeof(SignSale)); }
+                catch (Exception ex) { Logger.LogWarning("Sale bonus unavailable. " + ex.Message); }
+                try { harmony.PatchAll(typeof(Midas)); }
+                catch (Exception ex) { Logger.LogWarning("Statue hooks unavailable. " + ex.Message); }
+                try { TrophyService.Install(harmony); }
+                catch (Exception ex) { Logger.LogWarning("Statue pickups unavailable. " + ex.Message); }
+                try { harmony.PatchAll(typeof(SignStrikes)); }
+                catch (Exception ex) { Logger.LogWarning("Golden hits unavailable. " + ex.Message); }
                 VariantHotbar.Install(harmony, Logger, icons, item =>
                     item.TryGetComponent<ScrapSkin>(out var skin) ? skin.IconMap : null);
                 ShowNames.SettingChanged += Refresh;
+                HostBonus.SettingChanged += Refresh;
+                Multiplier.SettingChanged += Refresh;
                 foreach (var group in Groups.Values)
                     group.Chance.SettingChanged += Refresh;
                 Logger.LogInfo($"Loaded {count} cosmetic skins.");
@@ -164,7 +198,12 @@ namespace CookiesScraps
                     VariantHotbar.Register(map, "ProFlashlight", 3); break;
                 case "BD1CB39087D61182B9ED7F69DC43014F5EB6413C2DF9B64548E409656A1CEEBD":
                     VariantHotbar.Register(map, "StopSign", 4); break;
-                case "8676F984F9D6DFC7C28A670CCA9D9EC993A1E2B38D6757BF005461BD3FA32273":
+                case "97089926D21016E50668F9BA773275E5B004B4873489538935FE62CB90693CA3":
+                    CookieSignMesh.Art = map;
+                    map.filterMode = FilterMode.Point;
+                    map.wrapMode = TextureWrapMode.Clamp;
+                    map.anisoLevel = 0;
+                    map.mipMapBias = -3;
                     VariantHotbar.Register(map, "StopSign", 5); break;
                 case "29F0852BA4A61E2417F43DFBD3DA5DDA0EC77CA789BF40A0F44579FBA89DAFD2":
                     VariantHotbar.Register(map, "YieldSign", 6); break;
@@ -210,7 +249,7 @@ namespace CookiesScraps
         {
             foreach (var group in Groups.Values)
             {
-                if (sender != preset && sender != ShowNames && (sender != group.Chance || group.OverrideChance >= 0))
+                if (sender != preset && sender != ShowNames && sender != HostBonus && sender != Multiplier && (sender != group.Chance || group.OverrideChance >= 0))
                     continue;
                 foreach (var skin in group.Active)
                     if (skin) skin.Refresh();
@@ -221,11 +260,16 @@ namespace CookiesScraps
         {
             harmony.UnpatchSelf();
             VariantHotbar.Uninstall();
+            TrophyService.Uninstall();
+            Midas.Uninstall();
+            SignStrikes.Uninstall();
             VariantMemory.Uninstall();
             if (preset != null)
                 preset.SettingChanged -= ApplyPreset;
             if (ShowNames != null)
                 ShowNames.SettingChanged -= Refresh;
+            if (HostBonus != null) HostBonus.SettingChanged -= Refresh;
+            if (Multiplier != null) Multiplier.SettingChanged -= Refresh;
             foreach (var group in Groups.Values)
             {
                 group.Chance.SettingChanged -= Refresh;
@@ -233,6 +277,8 @@ namespace CookiesScraps
                     if (skin) skin.Remove();
                 group.Active.Clear();
             }
+            GoldenSigns.Release();
+            CookieSignMesh.Release();
             foreach (var texture in textures.Values)
                 Destroy(texture);
             textures.Clear();

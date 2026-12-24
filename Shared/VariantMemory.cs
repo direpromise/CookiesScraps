@@ -268,7 +268,11 @@ namespace CookiesShared
         }
 
         private static int Cm(float x) => Mathf.RoundToInt(x * 100f);
-        private static VariantStamp Stamp(int index, GrabbableObject item)
+        internal static Action<int, GrabbableObject> OnSavingItem, OnRestoringItem;
+        internal static Action HostReady;
+        internal static Action<string> OnSaved;
+
+        internal static VariantStamp Stamp(int index, GrabbableObject item)
         {
             var p = item.transform.position;
             var type = item.itemProperties;
@@ -280,6 +284,7 @@ namespace CookiesShared
         {
             if (!capturing) return;
             int index = saveIndex++;
+            OnSavingItem?.Invoke(index, item);
             try
             {
                 if (!supports(item)) return;
@@ -300,6 +305,7 @@ namespace CookiesShared
             try
             {
                 string file = __instance.currentSaveFileName;
+                OnSaved?.Invoke(file);
                 if (saved.Count != 0)
                     ES3.Save(key, saved.ToArray(), file);
                 else if (ES3.KeyExists(key, file))
@@ -336,6 +342,7 @@ namespace CookiesShared
         private static void Restore(GrabbableObject item)
         {
             int index = loadIndex++;
+            OnRestoringItem?.Invoke(index, item);
             if (loaded == null || nextRecord >= loaded.Length) return;
             try
             {
@@ -358,6 +365,7 @@ namespace CookiesShared
         private static readonly Dictionary<ulong, (int Type, ulong Value, int Price)> pending =
             new Dictionary<ulong, (int, ulong, int)>();
         private static bool hostHasSeeds;
+        internal static bool HostHasSeeds => hostHasSeeds;
         private static CustomMessagingManager listener;
 
         [HarmonyPostfix, HarmonyPatch(typeof(NetworkManager), nameof(NetworkManager.StartClient))]
@@ -436,7 +444,9 @@ namespace CookiesShared
                 var bytes = new byte[length];
                 reader.ReadBytesSafe(ref bytes, length);
                 if (bytes[0] != 1) return;
+                bool first = !hostHasSeeds;
                 hostHasSeeds = true;
+                if (first) HostReady?.Invoke();
                 for (int i = 1; i < length; i += RowBytes)
                 {
                     ulong id = BitConverter.ToUInt64(bytes, i);
