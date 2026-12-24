@@ -194,11 +194,7 @@ namespace CookiesScraps
                 var enemy = subject as EnemyAI;
                 bool reward = enemy && enemy.IsServer && enemy.enemyType && enemy.enemyType.enemyPrefab &&
                     CookiesScrapsBase.SellStatues.Value && !StartOfRound.Instance.isChallengeFile;
-                if (volume > 0)
-                {
-                    if (!clang) clang = LoadImpact();
-                    if (clang) AudioSource.PlayClipAtPoint(clang, subject.transform.position, volume);
-                }
+                if (volume > 0) PlayImpact(subject.transform.position, volume);
                 if (!visual && !reward) return;
                 var pose = reward ? new TrophyPose(enemy) : null;
                 var statue = new GameObject("Midas " + subject.name).AddComponent<GoldStatue>();
@@ -216,18 +212,40 @@ namespace CookiesScraps
             catch (Exception e) { Debug.LogWarning("[CookiesScraps] Statue effect failed. " + e); }
         }
 
+        // Both signs call this after the per-victim guard. The only network
+        // payload is the existing victim ID. Volume and playback stay local.
+        private static void PlayImpact(Vector3 position, float volume)
+        {
+            try
+            {
+                if (!clang) clang = LoadImpact();
+                if (clang) AudioSource.PlayClipAtPoint(clang, position, volume);
+            }
+            catch (Exception e)
+            {
+                // A missing audio device must not interrupt the statue or its drop.
+                Debug.LogWarning("[CookiesScraps] Midas audio unavailable. " + e.Message);
+            }
+        }
+
         private static AudioClip LoadImpact()
         {
+            // Midas.pcm contains the mono signed 16-bit data chunk only.
+            const int sampleRate = 44100;
             using (var stream = typeof(Midas).Assembly.GetManifestResourceStream("Midas.pcm"))
             {
-                if (stream == null) return null;
+                if (stream == null || stream.Length == 0 || stream.Length % 2 != 0) return null;
                 using (var reader = new BinaryReader(stream))
                 {
-                    var samples = new float[stream.Length / 2];
-                    for (int i = 0; i < samples.Length; i++) samples[i] = reader.ReadInt16() / 32768f;
-                    var clip = AudioClip.Create("Midas impact", samples.Length, 1, 48000, false);
-                    clip.SetData(samples, 0);
-                    return clip;
+                    var bytes = reader.ReadBytes(checked((int)stream.Length));
+                    if (bytes.Length != stream.Length) throw new EndOfStreamException();
+                    var samples = new float[bytes.Length / 2];
+                    for (int i = 0; i < samples.Length; i++)
+                        samples[i] = unchecked((short)(bytes[2*i] | (bytes[2*i + 1] << 8))) / 32768f;
+                    var clip = AudioClip.Create("Midas impact", samples.Length, 1, sampleRate, false);
+                    if (clip.SetData(samples, 0)) return clip;
+                    Object.Destroy(clip);
+                    throw new InvalidDataException("Could not initialize the Midas clip.");
                 }
             }
         }

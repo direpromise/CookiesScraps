@@ -15,7 +15,7 @@ namespace CookiesScraps
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.4";
+        internal const string Version = "1.3.5";
 
         private readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
@@ -61,7 +61,7 @@ namespace CookiesScraps
                 "Base value of new enemy statues before the Company buying rate. Host only.",
                 new AcceptableValueRange<int>(1, 1000)));
             Impact = Config.Bind("Golden signs", "Midas impact volume", .75f, new ConfigDescription(
-                "Metallic clang on a golden sign kill. Set to zero for silence.", new AcceptableValueRange<float>(0f, 1f)));
+                "Local volume of the gold transformation sound for both golden signs. Set to zero for silence.", new AcceptableValueRange<float>(0f, 1f)));
             var controls = new List<ConfigEntryBase> { preset, icons, stable, ShowNames, Glitter, HostBonus, Multiplier, OneHit, Statues, Impact, SellStatues, StatueValue };
             AddGroup("StopSign", "Stop signs", "StopSignTex", controls);
             AddGroup("YieldSign", "Yield signs", "YieldSignTex", controls);

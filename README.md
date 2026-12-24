@@ -28,7 +28,7 @@ Hosting with CookiesScraps? Golden signs sell for **5×** their usual value befo
 
 BONK! 🔔 A golden sign kill freezes the victim in gold, right down to their outfit. The statue tips over in the pose they were in when you hit them. 🏆
 
-- Both golden signs do it! Friends with CookiesScraps get the statue and the clang too.
+- Both golden signs play the Golden Frying Pan transformation sound from Valve's Team Fortress 2! 🍳 Friends with CookiesScraps 1.3.5 hear it on the same kill. Each player controls their own volume.
 - No extra damage to crewmates. The one-hit bonus is for enemies only.
 - Hosting with CookiesScraps? Give it a couple seconds and that giant gold monster shrinks into a little statue you can take home! 🏆
 - Keep it on your ship or sell it at the Company for **$150** before the buying rate. One statue per enemy. Your crewmates still need a proper rescue! 🫡
@@ -41,7 +41,7 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 ---
 
-# 👇 Currently added 👇 [1.3.4]
+# 👇 Currently added 👇 [1.3.5]
 
 ## 🛑 Stop Signs
 
