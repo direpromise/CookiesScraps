@@ -41,7 +41,11 @@ namespace CookiesScraps
 
         private void Awake()
         {
-            Application.quitting += Shutdown;
+            // Unity raises Application.quitting before the game's final ship save.
+            // Keep the variant hooks and their cached identities alive through Disconnect.
+            var quit = AccessTools.Method(typeof(GameNetworkManager), "OnApplicationQuit");
+            if (quit != null)
+                harmony.Patch(quit, postfix: new HarmonyMethod(typeof(CookiesScrapsBase), nameof(Shutdown)));
             var folder = Config.Bind("General", "FolderName", "scraps",
                 "Directory of JSON files and PNG textures next to the DLL. Restart to reload.");
             var icons = Config.Bind("Appearance", "Variant hotbar icons", true,
@@ -110,8 +114,6 @@ namespace CookiesScraps
                 VariantHotbar.Install(harmony, Logger, icons, item =>
                     item.TryGetComponent<ScrapSkin>(out var skin) ? skin.IconMap : null);
                 ShowNames.SettingChanged += Refresh;
-                HostBonus.SettingChanged += Refresh;
-                Multiplier.SettingChanged += Refresh;
                 foreach (var group in Groups.Values)
                     group.Chance.SettingChanged += Refresh;
                 Logger.LogInfo($"Loaded {count} cosmetic skins.");
@@ -260,7 +262,7 @@ namespace CookiesScraps
         {
             foreach (var group in Groups.Values)
             {
-                if (sender != preset && sender != ShowNames && sender != HostBonus && sender != Multiplier && (sender != group.Chance || group.OverrideChance >= 0))
+                if (sender != preset && sender != ShowNames && (sender != group.Chance || group.OverrideChance >= 0))
                     continue;
                 foreach (var skin in group.Active)
                     if (skin) skin.Refresh();
@@ -269,7 +271,6 @@ namespace CookiesScraps
 
         private static void Shutdown()
         {
-            Application.quitting -= Shutdown;
             harmony.UnpatchSelf();
             VariantHotbar.Uninstall();
             TrophyService.Uninstall();
@@ -279,8 +280,6 @@ namespace CookiesScraps
                 preset.SettingChanged -= ApplyPreset;
             if (ShowNames != null)
                 ShowNames.SettingChanged -= Refresh;
-            if (HostBonus != null) HostBonus.SettingChanged -= Refresh;
-            if (Multiplier != null) Multiplier.SettingChanged -= Refresh;
             foreach (var group in Groups.Values)
             {
                 group.Chance.SettingChanged -= Refresh;

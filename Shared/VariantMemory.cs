@@ -20,6 +20,7 @@ namespace CookiesShared
             internal ulong Value;
             internal int HostPrice;
             internal int StackPrice;
+            internal bool ReceivedShipValue;
         }
 
         private static ConditionalWeakTable<GrabbableObject, Seed> seeds =
@@ -51,7 +52,7 @@ namespace CookiesShared
             }
         }
 
-        // Cosmetics only. Never write to the item, scanner, sale price or RPC data.
+        // Roll from the original face value, never the host-only sale bonus.
         internal static int RollValue(GrabbableObject item)
         {
             if (!item.itemProperties.isScrap) return 0;
@@ -106,13 +107,25 @@ namespace CookiesShared
         private static void BeginShipSync(StartOfRound __instance, int[] __6)
         {
             batch.Clear();
-            observing = !__instance.IsServer && !hostHasSeeds && __6 != null && __6.Length > 0;
+            observing = !__instance.IsServer && __6 != null && __6.Length > 0;
         }
 
-        internal static void ObserveValue(GrabbableObject item)
+        // Vanilla sends a distance-sorted array. Ties can put a neighbour's
+        // price on the right skin. Only reconcile the guest's ship replica,
+        // using the host's existing per-object record, never the RPC array.
+        [HarmonyPrefix, HarmonyPatch(typeof(GrabbableObject), nameof(GrabbableObject.SetScrapValue))]
+        private static void BeforeShipValue(GrabbableObject __instance, ref int __0)
         {
-            if (observing && item && item.itemProperties && item.itemProperties.isScrap)
-                batch.Add((item.transform.position.magnitude, item));
+            if (!observing || !__instance || !__instance.itemProperties ||
+                !__instance.itemProperties.isScrap) return;
+            if (!hostHasSeeds)
+                batch.Add((__instance.transform.position.magnitude, __instance));
+            if (!__instance.IsSpawned || __instance.IsServer || !supports(__instance)) return;
+
+            var data = RecordFor(__instance);
+            data.ReceivedShipValue = true;
+            if (hostHasSeeds && data.HostPrice > 0)
+                __0 = data.HostPrice;
         }
 
         [HarmonyFinalizer, HarmonyPatch(typeof(StartOfRound), "SyncShipUnlockablesClientRpc")]
@@ -227,12 +240,15 @@ namespace CookiesShared
         private static bool capturing;
 
         [HarmonyPrefix, HarmonyPatch(typeof(GameNetworkManager), "SaveItemsInShip")]
-        private static void BeginSave()
+        private static void BeginSave(GameNetworkManager __instance)
         {
             saved.Clear();
             saveIndex = 0;
             var round = StartOfRound.Instance;
-            capturing = installed && saveHook && loadHook && round && !round.isChallengeFile && NetworkManager.Singleton && NetworkManager.Singleton.IsServer;
+            // On a direct quit Netcode may have stopped before the final ship save.
+            // Use the same hosting flag as GameNetworkManager.SaveGameValues.
+            capturing = installed && saveHook && loadHook && round && !round.isChallengeFile &&
+                __instance && __instance.isHostingGame;
         }
 
         [HarmonyTranspiler, HarmonyPatch(typeof(GameNetworkManager), "SaveItemsInShip")]
@@ -288,7 +304,10 @@ namespace CookiesShared
             try
             {
                 if (!supports(item)) return;
-                Stamp(index, item).Write(saved, Get(item));
+                // A shutting-down host must never switch to the vanilla-client
+                // position or price fallback just because item.IsServer went false.
+                ulong seed = seeds.TryGetValue(item, out var record) ? record.Value : item.NetworkObjectId;
+                Stamp(index, item).Write(saved, seed);
             }
             catch (Exception ex)
             {
@@ -462,7 +481,13 @@ namespace CookiesShared
                     var data = seeds.GetOrCreateValue(item);
                     data.HostPrice = price;
                     data.Value = seed;
-                    refresh(item);
+                    // The per-object record can also arrive after the ship RPC.
+                    // SetScrapValue updates both the local value and scanner text.
+                    if (data.ReceivedShipValue && price > 0 && item.scrapValue != price &&
+                        item.itemProperties.isScrap && !item.IsServer && !observing)
+                        item.SetScrapValue(price);
+                    else
+                        refresh(item);
                 }
             }
             catch (Exception ex)

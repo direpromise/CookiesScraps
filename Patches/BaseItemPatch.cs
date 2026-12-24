@@ -25,7 +25,6 @@ namespace CookiesScraps
         [HarmonyPostfix, HarmonyPatch(nameof(GrabbableObject.SetScrapValue))]
         private static void AfterValue(GrabbableObject __instance)
         {
-            VariantMemory.ObserveValue(__instance);
             if (__instance.TryGetComponent<ScrapSkin>(out var skin))
                 skin.Refresh();
         }
@@ -111,7 +110,7 @@ namespace CookiesScraps
             bool names = CookiesScrapsBase.ShowNames.Value;
             if (chance == lastChance && value == lastValue && id == lastId && lastForced == group.Forced)
             {
-                if (names != showNames || GoldenSigns.Special(current))
+                if (names != showNames)
                     UpdateName(names);
                 return;
             }
@@ -123,7 +122,7 @@ namespace CookiesScraps
                 group.Forced ?? group.Choose(value, id, chance);
             if (next == current)
             {
-                if (GoldenSigns.Special(current)) UpdateName(names);
+                if (names != showNames) UpdateName(names);
                 return;
             }
             if (surfaces == null)
@@ -147,8 +146,6 @@ namespace CookiesScraps
                 if (scan.headerText != appliedName)
                     originalName = scan.headerText;
                 appliedName = current.Name;
-                if (GoldenSigns.Special(current) && item.IsServer && CookiesScrapsBase.NormalHost && CookiesScrapsBase.HostBonus.Value)
-                    appliedName += " ($" + SignSale.Adjust(item, item.scrapValue) + " sale)";
                 scan.headerText = appliedName;
             }
             else if (appliedName != null)
