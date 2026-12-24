@@ -42,7 +42,7 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 ---
 
-# 👇 Currently added 👇 [1.3.10]
+# 👇 Currently added 👇 [1.3.11]
 
 ## 🛑 Stop Signs
 
