@@ -15,7 +15,7 @@ namespace CookiesScraps
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.7";
+        internal const string Version = "1.3.8";
 
         private readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
