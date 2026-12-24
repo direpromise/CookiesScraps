@@ -46,7 +46,10 @@ foreach ($path in $entries.Values) {
 # Count embedded art as well as loose files. Review the budget when adding new artwork.
 $art = @($entries.Values | Where-Object { $_ -like '*.png' }) + "$source/hotbar.png"
 $pngBytes = ($art | ForEach-Object { (Get-Item -LiteralPath $_).Length } | Measure-Object -Sum).Sum
-if ($pngBytes -gt 295KB) { throw "PNG assets exceed 295 KiB ($pngBytes bytes). Check lossless compression." }
+# Keep the listing icon independent of the in-game texture budget.
+$iconBytes = (Get-Item -LiteralPath "$source/icon.png").Length
+if ($iconBytes -gt 64KB) { throw "Icon exceeds 64 KiB. Check lossless compression." }
+if (($pngBytes - $iconBytes) -gt 283KB) { throw "Scrap textures exceed 283 KiB. Check lossless compression." }
 
 foreach ($path in $entries.Values) {
     $file = Get-Item -LiteralPath $path -Force
