@@ -51,7 +51,7 @@ if ($code -cnotmatch ('const\s+string\s+(?:modVersion|Version)\s*=\s*"' + [regex
 if ($manifest.description.Length -gt 250) { throw 'The Thunderstore description exceeds 250 characters.' }
 $entries = [ordered]@{}
 foreach ($file in 'manifest.json', 'README.md', 'icon.png') { $entries[$file] = "$source/$file" }
-if (Test-Path -LiteralPath "$source/LICENSE") { $entries['LICENSE'] = "$source/LICENSE" }
+$entries['LICENSE'] = "$source/LICENSE"
 $prefix = "BepInEx/plugins/$name"
 $entries["$prefix/$name.dll"] = "$source/$name.dll"
 $lists = @(Get-ChildItem -LiteralPath "$source/scraps" -File -Filter '*.json' | Sort-Object Name)
@@ -145,7 +145,7 @@ $metadata = @(
     'repository = "https://thunderstore.io"'
     'communities = ["lethal-company"]'
     '[publish.categories]'
-    'lethal-company = ["mods", "clientside", "cosmetics", "asset-replacements", "ai-generated"]'
+    'lethal-company = ["mods", "clientside", "serverside", "cosmetics", "asset-replacements", "ai-generated"]'
 )
 Set-Content -LiteralPath "$out/thunderstore.toml" -Value $metadata -Encoding utf8NoBOM
 Write-Host "Created $path with $($entries.Count) files."

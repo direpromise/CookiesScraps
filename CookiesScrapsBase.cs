@@ -16,7 +16,7 @@ namespace CookiesScraps
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.9";
+        internal const string Version = "1.3.10";
 
         private static readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
@@ -28,6 +28,16 @@ namespace CookiesScraps
         internal static ConfigEntry<float> Glitter;
         private static ConfigEntry<string> preset;
         private const string Custom = "My chances";
+
+        // Cosmetics still work on vanilla hosts and weekly challenge moons.
+        internal static bool NormalHost
+        {
+            get
+            {
+                var round = StartOfRound.Instance;
+                return round && round.IsServer && !round.isChallengeFile;
+            }
+        }
 
         private void Awake()
         {
@@ -48,12 +58,12 @@ namespace CookiesScraps
                 "Local sparkle size on rare signs. Zero switches off the effect.",
                 new AcceptableValueRange<float>(0f, 2f)));
             HostBonus = Config.Bind("Golden signs", "Host sale bonus", true,
-                "While hosting, pay extra for golden stop and yield signs. No effect when joining.");
+                "While hosting a regular save, pay extra for golden stop and yield signs. Weekly challenges stay cosmetic.");
             Multiplier = Config.Bind("Golden signs", "Sale multiplier", 5, new ConfigDescription(
                 "Multiple of the original scrap value before the company buying rate. Host only.",
                 new AcceptableValueRange<int>(1, 20)));
             OneHit = Config.Bind("Golden signs", "Host one-hit enemies", true,
-                "While hosting, golden melee hits kill enemy AI, including normally invulnerable enemies. No extra player damage.");
+                "While hosting a regular save, golden melee hits kill enemy AI, including normally invulnerable enemies. No extra player damage.");
             Statues = Config.Bind("Golden signs", "Midas statues", true,
                 "Show frozen gold victims and miniature statues. Turning this off shows standard gold bars for sellable statues.");
             SellStatues = Config.Bind("Golden signs", "Host sellable statues", true,
@@ -264,7 +274,6 @@ namespace CookiesScraps
             VariantHotbar.Uninstall();
             TrophyService.Uninstall();
             Midas.Uninstall();
-            SignStrikes.Uninstall();
             VariantMemory.Uninstall();
             if (preset != null)
                 preset.SettingChanged -= ApplyPreset;

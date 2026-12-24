@@ -147,7 +147,7 @@ namespace CookiesScraps
                 if (scan.headerText != appliedName)
                     originalName = scan.headerText;
                 appliedName = current.Name;
-                if (GoldenSigns.Special(current) && item.IsServer && CookiesScrapsBase.HostBonus.Value)
+                if (GoldenSigns.Special(current) && item.IsServer && CookiesScrapsBase.NormalHost && CookiesScrapsBase.HostBonus.Value)
                     appliedName += " ($" + SignSale.Adjust(item, item.scrapValue) + " sale)";
                 scan.headerText = appliedName;
             }

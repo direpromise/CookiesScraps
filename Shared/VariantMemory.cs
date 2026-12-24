@@ -365,7 +365,6 @@ namespace CookiesShared
         private static readonly Dictionary<ulong, (int Type, ulong Value, int Price)> pending =
             new Dictionary<ulong, (int, ulong, int)>();
         private static bool hostHasSeeds;
-        internal static bool HostHasSeeds => hostHasSeeds;
         private static CustomMessagingManager listener;
 
         [HarmonyPostfix, HarmonyPatch(typeof(NetworkManager), nameof(NetworkManager.StartClient))]

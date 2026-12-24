@@ -193,7 +193,7 @@ namespace CookiesScraps
                 float volume = CookiesScrapsBase.Impact.Value;
                 var enemy = subject as EnemyAI;
                 bool reward = enemy && enemy.IsServer && enemy.enemyType && enemy.enemyType.enemyPrefab &&
-                    CookiesScrapsBase.SellStatues.Value && !StartOfRound.Instance.isChallengeFile;
+                    CookiesScrapsBase.SellStatues.Value && CookiesScrapsBase.NormalHost;
                 if (volume > 0) PlayImpact(subject.transform.position, volume);
                 if (!visual && !reward) return;
                 var pose = reward ? new TrophyPose(enemy) : null;

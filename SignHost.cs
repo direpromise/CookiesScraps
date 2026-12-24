@@ -1,11 +1,10 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection.Emit;
-using CookiesShared;
+using System.Runtime.CompilerServices;
 using GameNetcodeStuff;
 using HarmonyLib;
-using Unity.Collections;
-using Unity.Netcode;
 using UnityEngine;
 
 namespace CookiesScraps
@@ -37,7 +36,7 @@ namespace CookiesScraps
         internal static int Adjust(GrabbableObject item, int value)
         {
             if (value <= 0 || !(item is Shovel) || !item.IsServer ||
-                !CookiesScrapsBase.HostBonus.Value || !GoldenSigns.IsGold(item)) return value;
+                !CookiesScrapsBase.NormalHost || !CookiesScrapsBase.HostBonus.Value || !GoldenSigns.IsGold(item)) return value;
             return (int)Math.Min(int.MaxValue, (long)value * CookiesScrapsBase.Multiplier.Value);
         }
     }
@@ -46,8 +45,8 @@ namespace CookiesScraps
     {
         private static bool Active(Shovel sign, PlayerControllerB wielder)
         {
-            return sign && sign.IsServer && sign.IsSpawned && CookiesScrapsBase.OneHit.Value &&
-                wielder && !wielder.isPlayerDead && sign.isHeld && !sign.isPocketed &&
+            return sign && sign.IsServer && sign.IsSpawned && CookiesScrapsBase.NormalHost && CookiesScrapsBase.OneHit.Value &&
+                wielder && wielder.isPlayerControlled && !wielder.isPlayerDead && sign.isHeld && !sign.isPocketed &&
                 wielder.currentlyHeldObjectServer == sign && sign.playerHeldBy == wielder &&
                 GoldenSigns.IsGold(sign);
         }
@@ -75,118 +74,86 @@ namespace CookiesScraps
             else Finish(__instance, contact);
         }
 
-        // Vanilla reports a shovel strike only if a surface or IHittable accepts it.
-        // A guest can hit an immune collider in open air without sending that RPC.
-        // Report just the held sign in that case. Only the host chooses targets.
-        private const string SwingMessage = "ChocolateCookies.CookiesScraps.Swing.v1";
-        private static CustomMessagingManager messages;
-        private static int reportedFrame = -1;
-        private static ulong reportedSign;
-        private static readonly Dictionary<ulong, float> LastSwing = new Dictionary<ulong, float>();
-
-        [HarmonyPostfix, HarmonyPatch(typeof(NetworkManager), nameof(NetworkManager.StartHost))]
-        private static void Listen(NetworkManager __instance, bool __result)
+        // v81 syncs wind-up and release even if an immune target does not
+        // accept a hit. Observe those vanilla events for every wielder. No
+        // client plugin, custom attack messages or per-frame polling needed.
+        private sealed class Swing
         {
-            if (!__result || !__instance.IsServer) return;
-            Uninstall();
-            messages = __instance.CustomMessagingManager;
-            messages?.RegisterNamedMessageHandler(SwingMessage, ReceiveSwing);
+            internal PlayerControllerB Player;
+            internal bool Released;
         }
 
-        internal static void Uninstall()
-        {
-            messages?.UnregisterNamedMessageHandler(SwingMessage);
-            messages = null;
-            LastSwing.Clear();
-            reportedFrame = -1;
-        }
+        private static readonly ConditionalWeakTable<Shovel, Swing> Swings =
+            new ConditionalWeakTable<Shovel, Swing>();
+        private static readonly WaitForSeconds ImpactDelay = new WaitForSeconds(.13f);
 
-        private static void ReceiveSwing(ulong sender, FastBufferReader data)
+        [HarmonyPostfix, HarmonyPatch(typeof(Shovel), "ReelUpSFXServerRpc")]
+        private static void WindUp(Shovel __instance)
         {
-            var net = NetworkManager.Singleton;
-            if (!net || !net.IsServer || !CookiesScrapsBase.OneHit.Value ||
-                sender == NetworkManager.ServerClientId || data.Length - data.Position != sizeof(ulong) ||
-                !net.ConnectedClients.ContainsKey(sender)) return;
-
-            // Lethal Company uses scene players. NGO's optional PlayerObject
-            // is normally null, so verify both the sign and its actual holder.
-            data.ReadValueSafe(out ulong id);
-            if (!net.SpawnManager.SpawnedObjects.TryGetValue(id, out var obj) ||
-                !obj || obj.OwnerClientId != sender || !obj.TryGetComponent<Shovel>(out var sign)) return;
-            var player = sign.playerHeldBy;
-            if (!player || player.actualClientId != sender || !player.isPlayerControlled ||
-                !Active(sign, player)) return;
-            float now = Time.realtimeSinceStartup;
-            if (LastSwing.TryGetValue(sender, out float last) && now - last < .3f) return;
-            LastSwing[sender] = now;
-            Sweep(player);
-        }
-
-        // Capture the living pose before vanilla processes fragile one-HP targets.
-        [HarmonyPrefix, HarmonyPatch(typeof(Shovel), nameof(Shovel.HitShovel))]
-        private static void BeforeStrike(Shovel __instance, bool __0, PlayerControllerB ___previousPlayerHeldBy)
-        {
-            if (!__0 && __instance.IsServer && Active(__instance, ___previousPlayerHeldBy))
-                Sweep(___previousPlayerHeldBy);
-        }
-
-        [HarmonyPostfix, HarmonyPatch(typeof(Shovel), nameof(Shovel.HitShovel))]
-        private static void LocalSwing(Shovel __instance, bool __0, PlayerControllerB ___previousPlayerHeldBy)
-        {
+            if (!__instance.IsServer) return;
+            Swings.Remove(__instance);
             var player = __instance.playerHeldBy;
-            if (__0 || !player || player != ___previousPlayerHeldBy) return;
-            if (__instance.IsServer) return;
+            if (Active(__instance, player))
+                Swings.Add(__instance, new Swing { Player = player });
+        }
 
-            if (!__instance.IsOwner || !__instance.IsSpawned || !__instance.isHeld ||
-                __instance.isPocketed || player.isPlayerDead || player.currentlyHeldObjectServer != __instance ||
-                !VariantMemory.HostHasSeeds ||
-                (reportedFrame == Time.frameCount && reportedSign == __instance.NetworkObjectId) ||
-                !GoldenSigns.IsGold(__instance) || !Sweep(player, true)) return;
-            var net = NetworkManager.Singleton;
-            if (!net || !net.IsConnectedClient || net.CustomMessagingManager == null) return;
-            using (var writer = new FastBufferWriter(sizeof(ulong), Allocator.Temp))
-            {
-                writer.WriteValueSafe(__instance.NetworkObjectId);
-                net.CustomMessagingManager.SendNamedMessage(SwingMessage, NetworkManager.ServerClientId,
-                    writer, NetworkDelivery.ReliableSequenced);
-            }
+        [HarmonyPrefix, HarmonyPatch(typeof(Shovel), nameof(Shovel.DiscardItem))]
+        private static void Cancel(Shovel __instance)
+        {
+            if (__instance.IsServer) Swings.Remove(__instance);
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(PlayerControllerB), "IsInSpecialAnimationServerRpc")]
+        private static void Release(PlayerControllerB __instance, bool __0, float __1, bool __2)
+        {
+            // SwingShovel(false) sends this specific 0.4s animation. Require
+            // the same armed sign and holder. A cancelled wind-up sends none.
+            if (!__instance.IsServer || !__0 || __2 || !Mathf.Approximately(__1, .4f) ||
+                !(__instance.currentlyHeldObjectServer is Shovel sign) ||
+                !Swings.TryGetValue(sign, out var swing) || swing.Released ||
+                swing.Player != __instance || !Active(sign, __instance)) return;
+            swing.Released = true;
+            sign.StartCoroutine(AtImpact(sign, swing));
+        }
+
+        private static IEnumerator AtImpact(Shovel sign, Swing swing)
+        {
+            // Match reelUpShovel's impact delay. A real hit report can
+            // arrive first, in which case the swing has already been consumed.
+            yield return ImpactDelay;
+            yield return null;
+            if (sign && Swings.TryGetValue(sign, out var current) && current == swing)
+                Consume(sign, swing);
         }
 
         [HarmonyPostfix, HarmonyPatch(typeof(Shovel), nameof(Shovel.HitShovelServerRpc))]
-        private static void RemoteSwing(Shovel __instance)
+        private static void ReportedHit(Shovel __instance)
         {
-            if (!__instance.IsServer)
-            {
-                if (__instance.IsOwner)
-                {
-                    reportedFrame = Time.frameCount;
-                    reportedSign = __instance.NetworkObjectId;
-                }
-                return;
-            }
-            if (!__instance.IsOwner && Active(__instance, __instance.playerHeldBy))
-            {
-                LastSwing[__instance.OwnerClientId] = Time.realtimeSinceStartup;
-                Sweep(__instance.playerHeldBy);
-            }
+            if (__instance.IsServer && Swings.TryGetValue(__instance, out var swing) && swing.Released)
+                Consume(__instance, swing);
+        }
+
+        private static void Consume(Shovel sign, Swing swing)
+        {
+            Swings.Remove(sign);
+            if (Active(sign, swing.Player)) Sweep(swing.Player);
         }
 
         private static readonly Collider[] Hits = new Collider[96];
 
-        private static bool Sweep(PlayerControllerB player, bool checkOnly = false)
+        private static void Sweep(PlayerControllerB player)
         {
             var round = StartOfRound.Instance;
-            if (!round || !player.gameplayCamera) return false;
+            if (!round || !player.gameplayCamera) return;
             var camera = player.gameplayCamera.transform;
             var start = camera.position - camera.right * .35f;
             int count = Physics.OverlapCapsuleNonAlloc(start, start + camera.forward * 1.5f, .8f,
                 Hits, ~0, QueryTriggerInteraction.Collide);
-            bool found = false;
             for (int i = 0; i < count; i++)
             {
                 var hit = Hits[i];
                 Hits[i] = null;
-                if ((checkOnly && found) || !hit || !hit.enabled) continue;
+                if (!hit || !hit.enabled) continue;
                 var detector = hit.GetComponentInParent<EnemyAICollisionDetect>();
                 // Don't treat an enemy's distant alert/sound volume as a melee contact.
                 if (!detector && ((hit.isTrigger && hit.bounds.extents.sqrMagnitude > 9f) ||
@@ -198,15 +165,13 @@ namespace CookiesScraps
                     ? hit.ClosestPoint(camera.position) : hit.bounds.ClosestPoint(camera.position);
                 if (Physics.Linecast(camera.position, point, round.collidersAndRoomMaskAndDefault,
                     QueryTriggerInteraction.Ignore)) continue;
-                found = true;
-                if (!checkOnly) Finish(enemy, point);
+                Finish(enemy, point);
             }
-            return found;
         }
 
         private static void Finish(EnemyAI enemy, Vector3? contact = null)
         {
-            if (!enemy || !enemy.IsServer || !enemy.IsSpawned || enemy.isEnemyDead ||
+            if (!enemy || !enemy.IsServer || !enemy.IsSpawned || enemy.isEnemyDead || !CookiesScrapsBase.NormalHost ||
                 !enemy.enemyType || !enemy.NetworkObject || enemy.NetworkObject.IsPlayerObject) return;
             Midas.Announce(enemy, contact);
             try

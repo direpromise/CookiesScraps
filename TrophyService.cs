@@ -56,7 +56,8 @@ namespace CookiesScraps
             yield return null;
             if (enemy && enemy.IsSpawned && !enemy.isEnemyDead) yield break;
             yield return new WaitForSeconds(1.8f);
-            if (!statue || !round || !round.IsServer || !round.IsSpawned || round.shipIsLeaving || !installed) yield break;
+            if (!statue || !round || !round.IsServer || !round.IsSpawned || round.shipIsLeaving ||
+                !CookiesScrapsBase.NormalHost || !CookiesScrapsBase.SellStatues.Value || !installed) yield break;
             try
             {
                 foreach (var type in round.allItemsList.itemsList)
