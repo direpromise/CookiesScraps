@@ -15,6 +15,7 @@ Have an idea for a sign or flashlight? Come show me in our Discord server!
 
 - Gives your stop signs, yield signs & flashlights a chance to spawn with a different design! 😳
 - Look at your hotbar! You can tell which flashlight you picked up without switching slots. 🔦
+- Using  Your signs & flashlights use its angles in the hotbar too! 🔦
 - It's client-side! You can join anybody, even if they don't have any mods installed.
 - Ordinary signs & flashlights work just like before. Sadly, you still can't eat the Cookie Sign. 😔
 
@@ -41,7 +42,7 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 ---
 
-# 👇 Currently added 👇 [1.3.8]
+# 👇 Currently added 👇 [1.3.9]
 
 ## 🛑 Stop Signs
 

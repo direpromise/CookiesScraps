@@ -14,6 +14,36 @@ $dll = [Reflection.AssemblyName]::GetAssemblyName("$source/$name.dll")
 if ($project.Project.PropertyGroup.Version -cne $version -or $dll.Name -cne $name -or $dll.Version.ToString(3) -cne $version) {
     throw "The project, manifest and release DLL must all be $name $version."
 }
+# Verify the shipped DLL without loading Unity or executing the plugin.
+$stream = [IO.File]::OpenRead("$source/$name.dll")
+$pe = $null
+try {
+    $pe = [System.Reflection.PortableExecutable.PEReader]::new($stream)
+    $reader = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+    foreach ($handle in $reader.MemberReferences) {
+        $member = $reader.GetMemberReference($handle)
+        if ($reader.GetString($member.Name) -in 'get_ManagerObject', 'ManagerObject') {
+            throw 'Plugins must not depend on the BepInEx manager object.'
+        }
+    }
+    $entriesFound = 0
+    foreach ($handle in $reader.TypeDefinitions) {
+        $type = $reader.GetTypeDefinition($handle)
+        if ($type.BaseType.Kind -ne 'TypeReference') { continue }
+        $base = $reader.GetTypeReference([System.Reflection.Metadata.TypeReferenceHandle]$type.BaseType)
+        if ($reader.GetString($base.Name) -ne 'BaseUnityPlugin') { continue }
+        $entriesFound++
+        $methods = foreach ($method in $type.GetMethods()) { $reader.GetString($reader.GetMethodDefinition($method).Name) }
+        if ('Awake' -notin $methods -or ($methods -match '^(Start|Update|LateUpdate|FixedUpdate|OnEnable|OnDisable|OnDestroy|OnGUI|OnApplicationQuit)$')) {
+            throw 'Use Awake for plugin initialization. Put ongoing work on a separate component.'
+        }
+    }
+    if ($entriesFound -ne 1) { throw "Expected one BepInEx entry point for $name." }
+} finally {
+    if ($pe) { $pe.Dispose() }
+    $stream.Dispose()
+}
+
 $code = Get-Content -LiteralPath "$source/CookiesScrapsBase.cs" -Raw
 if ($code -cnotmatch ('const\s+string\s+(?:modVersion|Version)\s*=\s*"' + [regex]::Escape($version) + '"')) {
     throw "The source plugin version must be $version."
@@ -42,6 +72,8 @@ foreach ($path in $entries.Values) {
         throw "Missing stock hotbar fingerprint for $path. Refresh the tile mapping."
     }
 }
+
+if ((Get-Item -LiteralPath "$source/rotated.png").Length -gt 60KB) { throw "Check lossless compression of the rotated icon atlas." }
 
 # Count embedded art as well as loose files. Review the budget when adding new artwork.
 $art = @($entries.Values | Where-Object { $_ -like '*.png' }) + "$source/hotbar.png"

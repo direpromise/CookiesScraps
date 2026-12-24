@@ -14,7 +14,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)VariantRoll.cs" Link="VariantRoll.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)PluginStartup.cs" Link="PluginStartup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ModMenu.cs" Link="ModMenu.cs" />
     <Reference Include="LethalConfig" HintPath="$(LethalConfigDll)" Private="false" />
     <Compile Include="Properties\AssemblyInfo.cs" />

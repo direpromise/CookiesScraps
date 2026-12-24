@@ -12,12 +12,13 @@ namespace CookiesScraps
 {
     [BepInPlugin(Id, "CookiesScraps", Version)]
     [BepInDependency(ModMenu.Id, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(VariantHotbar.RuntimeIconsId, BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.8";
+        internal const string Version = "1.3.9";
 
-        private readonly Harmony harmony = new Harmony(Id);
+        private static readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
         internal static ConfigEntry<bool> ShowNames, HostBonus, OneHit;
         internal static ConfigEntry<int> Multiplier;
@@ -30,11 +31,11 @@ namespace CookiesScraps
 
         private void Awake()
         {
-            StartCoroutine(PluginStartup.KeepThroughSplash());
+            Application.quitting += Shutdown;
             var folder = Config.Bind("General", "FolderName", "scraps",
                 "Directory of JSON files and PNG textures next to the DLL. Restart to reload.");
             var icons = Config.Bind("Appearance", "Variant hotbar icons", true,
-                "Show the actual sign or flashlight skin in each local inventory slot.");
+                "Show each sign or flashlight design in the hotbar. Turn off to use the base game or RuntimeIcons sprite.");
             var stable = Config.Bind("Appearance", "Stable on vanilla hosts", false,
                 "Use matching designs for signs of the same type and value and flashlights of the same type across moves and reloads. Friends must use the same setting. Only applies if the host lacks this mod.");
             ShowNames = Config.Bind("Scanner", "Show sign names", true,
@@ -121,7 +122,7 @@ namespace CookiesScraps
             controls.Add(chance);
         }
 
-        private readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
 
         private void LoadSkins(string directory)
         {
@@ -256,8 +257,9 @@ namespace CookiesScraps
             }
         }
 
-        private void OnDestroy()
+        private static void Shutdown()
         {
+            Application.quitting -= Shutdown;
             harmony.UnpatchSelf();
             VariantHotbar.Uninstall();
             TrophyService.Uninstall();

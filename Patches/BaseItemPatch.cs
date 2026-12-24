@@ -10,6 +10,7 @@ namespace CookiesScraps
     internal static class BaseItemPatch
     {
         [HarmonyPostfix, HarmonyPatch(nameof(GrabbableObject.Start))]
+        [HarmonyAfter(VariantHotbar.RuntimeIconsId)]
         private static void AfterStart(GrabbableObject __instance)
         {
             if (!__instance.itemProperties ||
@@ -40,7 +41,7 @@ namespace CookiesScraps
         private Skin current, lastForced;
         private ScanNodeProperties scan;
         private string originalName, appliedName;
-        private bool isScrap, showNames;
+        private bool isScrap, showNames, waiting;
         private int lastChance = -1, lastValue;
         private ulong lastId;
 
@@ -50,7 +51,7 @@ namespace CookiesScraps
             group = skins;
             isScrap = item.itemProperties.isScrap;
             group.Active.Add(this);
-            if (item.IsSpawned)
+            if (item.IsSpawned && !VariantHotbar.TakingPhoto(item.itemProperties))
                 Refresh();
             else
                 StartCoroutine(WaitForSpawn());
@@ -79,6 +80,7 @@ namespace CookiesScraps
 
         private IEnumerator WaitForSpawn()
         {
+            waiting = true;
             for (int i = 0; i < 8 && item && !item.IsSpawned; i++)
                 yield return null;
             if (item && !item.IsSpawned)
@@ -87,12 +89,19 @@ namespace CookiesScraps
                 while (item && !item.IsSpawned)
                     yield return delay;
             }
+            // Only newly rendered base icons need this brief delay. A stalled
+            // or disabled third-party camera must never disable a world skin.
+            float deadline = Time.realtimeSinceStartup + 2f;
+            while (item && VariantHotbar.TakingPhoto(item.itemProperties) &&
+                   Time.realtimeSinceStartup < deadline)
+                yield return null;
+            waiting = false;
             Refresh();
         }
 
         internal void Refresh()
         {
-            if (!item || !item.IsSpawned)
+            if (waiting || !item || !item.IsSpawned)
                 return;
 
             // Only the roll inputs affect a skin. A scanner toggle never rerolls it.

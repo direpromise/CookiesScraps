@@ -8,7 +8,7 @@ namespace CookiesShared
     {
         private const int Size = 128;
 
-        internal static Texture2D Draw(Mesh mesh, Texture map, string type, bool gold)
+        internal static Texture2D Draw(Mesh mesh, Texture map, string type, bool gold, bool rotated = false)
         {
             Shader shader = Shader.Find("Unlit/Texture");
             if (!shader || !shader.isSupported) throw new System.NotSupportedException("Unlit texture shader unavailable.");
@@ -32,6 +32,26 @@ namespace CookiesShared
                 // Crop some of the signpost to make the artwork legible at HUD size.
                 if (sign) center.z += b.extents.z * .26f;
                 float half = gift ? b.extents.x * 1.76f : b.extents.z * (sign ? .83f : 1.21f);
+                if (rotated)
+                {
+                    // RuntimeIcons applies the stage after the item's rotation and +90° yaw.
+                    if (gift)
+                    {
+                        rot = Quaternion.Euler(-15, 0, 0) * Quaternion.Euler(-90, 110, -40);
+                        half = b.extents.x * 1.48f;
+                    }
+                    else if (sign)
+                    {
+                        rot = Quaternion.Euler(0, 10, -40) * Quaternion.Euler(-90, 90, -160);
+                        half = b.extents.z * .98f;
+                        center = b.center + Vector3.forward * (b.extents.z * .105f);
+                    }
+                    else
+                    {
+                        rot = Quaternion.Euler(-30, 0, -40) * Quaternion.Euler(0, 140, 0)
+                            * Quaternion.Euler(-90, 90, 0); // flashlight housing is a child mesh
+                    }
+                }
                 var model = Matrix4x4.TRS(Vector3.zero, rot, scale)*Matrix4x4.Translate(-center);
                 var view = Matrix4x4.Scale(new Vector3(1, 1, -1))*Matrix4x4.Translate(new Vector3(0, 0, half * 3f));
                 var proj = Matrix4x4.Ortho(-half, half, -half, half, .01f, half * 6);
@@ -55,7 +75,7 @@ namespace CookiesShared
                     filterMode = FilterMode.Trilinear
                 };
                 tex.ReadPixels(new Rect(0, 0, Size, Size), 0, 0, false);
-                Finish(tex, gift, sign, gold, type == "YieldSign");
+                Finish(tex, gift, sign, gold, type == "YieldSign", rotated);
                 tex.Apply(true, true);
                 return tex;
             }
@@ -73,7 +93,7 @@ namespace CookiesShared
             }
         }
         // A little contrast keeps the three faces distinct at inventory scale.
-        private static void Finish(Texture2D tex, bool gift, bool sign, bool gold, bool yieldSign)
+        private static void Finish(Texture2D tex, bool gift, bool sign, bool gold, bool yieldSign, bool rotated)
         {
             var pixels = tex.GetPixels32();
             const float unit = 1f / Size;
@@ -84,7 +104,14 @@ namespace CookiesShared
                 if (sign && y < .055f) { pixels[i] = default; continue; }
                 if (p.a < 40) continue;
                 float light;
-                if (gift)
+                if (gift && rotated)
+                {
+                    float lid = .64f + Mathf.Abs(x - .29f) * (x < .29f ? .55f : .095f);
+                    light = y >= lid ? 1.07f : x < .29f ? .72f : .95f;
+                    if (y < lid && y > lid - .027f) light *= .79f;
+                    if (gold) light += .16f * Mathf.Max(0, 1 - 8 * Mathf.Abs(x - .42f*y - .20f));
+                }
+                else if (gift)
                 {
                     float lid = .466f + (x < .58f ? (.58f - x) * .36f : (x - .58f) * .46f);
                     light = y >= lid ? 1.06f : x < .58f ? .94f : .70f;
@@ -111,7 +138,19 @@ namespace CookiesShared
             // Keep the highlights on the rim and clear of the lettering.
             if (gold && sign)
             {
-                if (yieldSign)
+                if (rotated && yieldSign)
+                {
+                    Glint(pixels, 87, 115, 8);
+                    Glint(pixels, 107, 94, 7);
+                    Glint(pixels, 73, 81, 5);
+                }
+                else if (rotated)
+                {
+                    Glint(pixels, 60, 106, 9);
+                    Glint(pixels, 104, 78, 7);
+                    Glint(pixels, 66, 63, 5);
+                }
+                else if (yieldSign)
                 {
                     Glint(pixels, 59, 114, 9);
                     Glint(pixels, 100, 95, 7);
