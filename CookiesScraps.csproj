@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="Shared\Cookies.props" />
   <PropertyGroup>
-    <Version>1.3.5</Version>
+    <Version>1.3.6</Version>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Shared\VariantMemory.cs" Link="VariantMemory.cs" />
