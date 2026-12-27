@@ -21,11 +21,11 @@ Have an idea for a sign or flashlight? Come show me in our Discord server!
 
 ## 🍪 Is that a cookie on a stick??
 
-Click a picture to watch! Watch how tiny the Nutcracker gets when you pick him up. 😭
+Watch how tiny the Nutcracker gets when you pick him up. 😭
 
-| [🍪 Cookie Sign](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/cookie.mp4) | [💥 Golden Shotgun](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/shotgun.mp4) | [🗿 The Midas Touch](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/midas.mp4) |
+| 🍪 Cookie Sign | 💥 Golden Shotgun | 🗿 The Midas Touch |
 | :---: | :---: | :---: |
-| [![A close look at the pixel cookie on the floor of the ship](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/cookie.jpg)](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/cookie.mp4) | [![Golden tracers hitting a Hoarding Bug](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/shotgun.jpg)](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/shotgun.mp4) | [![A golden Yield Sign turns a Nutcracker into a statue you can pick up](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/midas.jpg)](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/midas.mp4) |
+| ![A close look at the pixel cookie on the floor of the ship](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/cookie.webp) | ![Golden tracers hitting a Hoarding Bug](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/shotgun.webp) | ![A golden Yield Sign turns a Nutcracker into a statue you can pick up](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/midas.webp) |
 
 ## 🔦 IS YOUR FLASHLIGHT GOLD TOO??
 
