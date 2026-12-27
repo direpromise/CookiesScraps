@@ -50,7 +50,7 @@ if ($code -cnotmatch ('const\s+string\s+(?:modVersion|Version)\s*=\s*"' + [regex
 }
 if ($manifest.description.Length -gt 250) { throw 'The Thunderstore description exceeds 250 characters.' }
 $entries = [ordered]@{}
-foreach ($file in 'manifest.json', 'README.md', 'icon.png') { $entries[$file] = "$source/$file" }
+foreach ($file in 'manifest.json', 'README.md', 'CHANGELOG.md', 'icon.png') { $entries[$file] = "$source/$file" }
 $entries['LICENSE'] = "$source/LICENSE"
 $prefix = "BepInEx/plugins/$name"
 $entries["$prefix/$name.dll"] = "$source/$name.dll"
@@ -135,7 +135,7 @@ $metadata = @(
     'readme = "../README.md"'
     'outdir = "./build"'
     foreach ($entry in $entries.GetEnumerator()) {
-        if ($entry.Key -in 'manifest.json', 'README.md', 'icon.png') { continue }
+        if ($entry.Key -in 'manifest.json', 'README.md', 'CHANGELOG.md', 'icon.png') { continue }
         $relative = [IO.Path]::GetRelativePath($source, $entry.Value).Replace('\', '/')
         '[[build.copy]]'
         "source = " + (ConvertTo-Json "../$relative" -Compress)

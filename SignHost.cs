@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using GameNetcodeStuff;
+using CookiesShared;
 using HarmonyLib;
 using UnityEngine;
 
@@ -35,9 +36,9 @@ namespace CookiesScraps
 
         internal static int Adjust(GrabbableObject item, int value)
         {
-            if (value <= 0 || !(item is Shovel) || !item.IsServer ||
+            if (value <= 0 || !item || !(item is Shovel) || !item.IsServer ||
                 !CookiesScrapsBase.NormalHost || !CookiesScrapsBase.HostBonus.Value || !GoldenSigns.IsGold(item)) return value;
-            return (int)Math.Min(int.MaxValue, (long)value * CookiesScrapsBase.Multiplier.Value);
+            return VariantRoll.SaleAmount(value, CookiesScrapsBase.Multiplier.Value);
         }
     }
 
@@ -46,21 +47,21 @@ namespace CookiesScraps
         private static bool Active(Shovel sign, PlayerControllerB wielder)
         {
             return sign && sign.IsServer && sign.IsSpawned && CookiesScrapsBase.NormalHost && CookiesScrapsBase.OneHit.Value &&
-                wielder && wielder.isPlayerControlled && !wielder.isPlayerDead && sign.isHeld && !sign.isPocketed &&
+                ClientRuntime.Playing(wielder) && sign.isHeld && !sign.isPocketed &&
                 wielder.currentlyHeldObjectServer == sign && sign.playerHeldBy == wielder &&
                 GoldenSigns.IsGold(sign);
         }
 
         [HarmonyPrefix, HarmonyPatch(typeof(EnemyAI), nameof(EnemyAI.HitEnemyServerRpc))]
         private static void BeforeContact(EnemyAI __instance, out bool __state)
-            => __state = __instance.IsServer && !__instance.isEnemyDead;
+            => __state = __instance && __instance.IsServer && !__instance.isEnemyDead && CookiesScrapsBase.NormalHost;
 
         // v81 reports a melee strike as hitID 1. Use the existing report for
         // remote players as well. Never increase force on the shared weapon.
         [HarmonyPostfix, HarmonyPatch(typeof(EnemyAI), nameof(EnemyAI.HitEnemyServerRpc))]
         private static void Contact(EnemyAI __instance, int __0, int __1, int __3, bool __state)
         {
-            if (!__state || __3 != 1 || __1 < 0 || !StartOfRound.Instance) return;
+            if (!__state || !__instance || __3 != 1 || __1 < 0 || !StartOfRound.Instance) return;
             var players = StartOfRound.Instance.allPlayerScripts;
             if (players == null || __1 >= players.Length) return;
             var player = players[__1];
@@ -70,7 +71,7 @@ namespace CookiesScraps
             // Reject a stale or unrelated hit report outside plausible reach.
             if ((player.transform.position - __instance.transform.position).sqrMagnitude > 36f) return;
             var contact = Midas.SwingPoint(player);
-            if (__instance.isEnemyDead) Midas.Announce(__instance, contact);
+            if (__instance.isEnemyDead) Midas.OnKillingHit(__instance, contact);
             else Finish(__instance, contact);
         }
 
@@ -83,14 +84,20 @@ namespace CookiesScraps
             internal bool Released;
         }
 
-        private static readonly ConditionalWeakTable<Shovel, Swing> Swings =
+        private static ConditionalWeakTable<Shovel, Swing> Swings =
             new ConditionalWeakTable<Shovel, Swing>();
+        internal static void Reset()
+        {
+            Swings = new ConditionalWeakTable<Shovel, Swing>();
+            Array.Clear(Hits, 0, Hits.Length);
+        }
+
         private static readonly WaitForSeconds ImpactDelay = new WaitForSeconds(.13f);
 
         [HarmonyPostfix, HarmonyPatch(typeof(Shovel), "ReelUpSFXServerRpc")]
         private static void WindUp(Shovel __instance)
         {
-            if (!__instance.IsServer) return;
+            if (!__instance || !__instance.IsServer) return;
             Swings.Remove(__instance);
             var player = __instance.playerHeldBy;
             if (Active(__instance, player))
@@ -100,7 +107,7 @@ namespace CookiesScraps
         [HarmonyPrefix, HarmonyPatch(typeof(Shovel), nameof(Shovel.DiscardItem))]
         private static void Cancel(Shovel __instance)
         {
-            if (__instance.IsServer) Swings.Remove(__instance);
+            if (__instance && __instance.IsServer) Swings.Remove(__instance);
         }
 
         [HarmonyPostfix, HarmonyPatch(typeof(PlayerControllerB), "IsInSpecialAnimationServerRpc")]
@@ -108,7 +115,7 @@ namespace CookiesScraps
         {
             // SwingShovel(false) sends this specific 0.4s animation. Require
             // the same armed sign and holder. A cancelled wind-up sends none.
-            if (!__instance.IsServer || !__0 || __2 || !Mathf.Approximately(__1, .4f) ||
+            if (!__instance || !__instance.IsServer || !__0 || __2 || !Mathf.Approximately(__1, .4f) ||
                 !(__instance.currentlyHeldObjectServer is Shovel sign) ||
                 !Swings.TryGetValue(sign, out var swing) || swing.Released ||
                 swing.Player != __instance || !Active(sign, __instance)) return;
@@ -129,7 +136,7 @@ namespace CookiesScraps
         [HarmonyPostfix, HarmonyPatch(typeof(Shovel), nameof(Shovel.HitShovelServerRpc))]
         private static void ReportedHit(Shovel __instance)
         {
-            if (__instance.IsServer && Swings.TryGetValue(__instance, out var swing) && swing.Released)
+            if (__instance && __instance.IsServer && Swings.TryGetValue(__instance, out var swing) && swing.Released)
                 Consume(__instance, swing);
         }
 
@@ -172,8 +179,9 @@ namespace CookiesScraps
         private static void Finish(EnemyAI enemy, Vector3? contact = null)
         {
             if (!enemy || !enemy.IsServer || !enemy.IsSpawned || enemy.isEnemyDead || !CookiesScrapsBase.NormalHost ||
-                !enemy.enemyType || !enemy.NetworkObject || enemy.NetworkObject.IsPlayerObject) return;
-            Midas.Announce(enemy, contact);
+                !enemy.enemyType || !enemy.NetworkObject || enemy.NetworkObject.IsPlayerObject ||
+                !Midas.BeginFinish(enemy)) return;
+            Midas.OnKillingHit(enemy, contact);
             try
             {
                 if (enemy.inSpecialAnimationWithPlayer) enemy.CancelSpecialAnimationWithPlayer();
@@ -197,7 +205,10 @@ namespace CookiesScraps
             // Some enemy implementations ignore normal death or leave their
             // network object alive. Never edit shared EnemyType flags.
             if (enemy && enemy.IsSpawned && !enemy.isEnemyDead && enemy.NetworkObject)
-                enemy.NetworkObject.Despawn(true);
+            {
+                try { enemy.NetworkObject.Despawn(true); }
+                catch (Exception ex) { Debug.LogWarning("[CookiesScraps] Could not finish enemy. " + ex.Message); }
+            }
         }
     }
 }

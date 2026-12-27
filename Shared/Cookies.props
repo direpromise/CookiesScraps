@@ -13,6 +13,7 @@
     <AssemblySearchPaths>{HintPathFromItem};{TargetFrameworkDirectory};$(GameManaged);$(BepInExCore);{RawFileName}</AssemblySearchPaths>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)ClientRuntime.cs" Link="ClientRuntime.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)VariantRoll.cs" Link="VariantRoll.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ModMenu.cs" Link="ModMenu.cs" />
     <Reference Include="LethalConfig" HintPath="$(LethalConfigDll)" Private="false" />

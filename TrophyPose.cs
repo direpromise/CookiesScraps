@@ -39,13 +39,14 @@ namespace CookiesScraps
 
         private static Mesh Shared(Renderer r)
         {
+            if (!r) return null;
             if (r is SkinnedMeshRenderer s) return s.sharedMesh;
             return r && r.TryGetComponent<MeshFilter>(out var f) ? f.sharedMesh : null;
         }
 
         internal void Record(Renderer part)
         {
-            if (count >= PartLimit || swarm) return;
+            if (!part || count >= PartLimit || swarm) return;
             var mesh = Shared(part);
             if (!mesh) return;
             int index = -1;

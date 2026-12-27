@@ -33,7 +33,13 @@ namespace CookiesScraps
 
         private void SyncGlitter(object sender, System.EventArgs args)
         {
+            if (!this) return;
             enabled = wrapped && CookiesScrapsBase.Glitter.Value > 0;
+            if (enabled && target && !stars)
+            {
+                CreateGlints();
+                starRenderer.enabled = false;
+            }
         }
 
         internal void Apply(MeshRenderer renderer, MaterialPropertyBlock block, bool stop)
@@ -134,15 +140,13 @@ namespace CookiesScraps
         {
             float intensity = CookiesScrapsBase.Glitter.Value;
             var round = StartOfRound.Instance;
-            Camera camera = round && round.activeCamera ? round.activeCamera : Camera.main;
-            if (intensity <= 0 || !InView(camera))
+            Camera camera = round ? round.activeCamera : null;
+            if (!stars || !starRenderer || !(intensity > 0) || !InView(camera))
             {
                 if (starRenderer && starRenderer.enabled)
                     starRenderer.enabled = false;
                 return;
             }
-            if (!stars)
-                CreateGlints();
             if (!starRenderer.enabled)
                 starRenderer.enabled = true;
             int currentLayer = target.gameObject.layer;
@@ -209,6 +213,12 @@ namespace CookiesScraps
                 Destroy(stars);
             if (starRenderer)
                 Destroy(starRenderer.gameObject);
+        }
+
+        internal static void ResetView()
+        {
+            viewFrame = -1;
+            lastCamera = null;
         }
 
         internal static void Release()

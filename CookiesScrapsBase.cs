@@ -16,7 +16,7 @@ namespace CookiesScraps
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.11";
+        internal const string Version = "1.3.14";
 
         private static readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
@@ -41,17 +41,15 @@ namespace CookiesScraps
 
         private void Awake()
         {
-            // Unity raises Application.quitting before the game's final ship save.
-            // Keep the variant hooks and their cached identities alive through Disconnect.
-            var quit = AccessTools.Method(typeof(GameNetworkManager), "OnApplicationQuit");
-            if (quit != null)
-                harmony.Patch(quit, postfix: new HarmonyMethod(typeof(CookiesScrapsBase), nameof(Shutdown)));
+            // Keep local statue records available through the game's final ship save.
+            ClientRuntime.Hook(harmony, Logger, typeof(GameNetworkManager), "OnApplicationQuit",
+                typeof(CookiesScrapsBase), nameof(Shutdown), signature: Type.EmptyTypes);
             var folder = Config.Bind("General", "FolderName", "scraps",
                 "Directory of JSON files and PNG textures next to the DLL. Restart to reload.");
             var icons = Config.Bind("Appearance", "Variant hotbar icons", true,
                 "Show each sign or flashlight design in the hotbar. Turn off to use the base game or RuntimeIcons sprite.");
             var stable = Config.Bind("Appearance", "Stable on vanilla hosts", false,
-                "Use matching designs for signs of the same type and value and flashlights of the same type across moves and reloads. Friends must use the same setting. Only applies if the host lacks this mod.");
+                "Use matching designs for signs of the same type and value and flashlights of the same type across moves and reloads. Match this setting with friends, including the host.");
             ShowNames = Config.Bind("Scanner", "Show sign names", true,
                 "Show the skin name on custom signs. Prices and shared item names stay unchanged.");
             preset = Config.Bind("Appearance", "Skin preset", Custom, new ConfigDescription(
@@ -69,11 +67,11 @@ namespace CookiesScraps
             OneHit = Config.Bind("Golden signs", "Host one-hit enemies", true,
                 "While hosting a regular save, golden melee hits kill enemy AI, including normally invulnerable enemies. No extra player damage.");
             Statues = Config.Bind("Golden signs", "Midas statues", true,
-                "Show frozen gold victims and miniature statues. Turning this off shows standard gold bars for sellable statues.");
+                "Show full-size gold victims that shrink into your hand on pickup. Turning this off shows standard gold bars for sellable statues.");
             SellStatues = Config.Bind("Golden signs", "Host sellable statues", true,
                 "While hosting, drop one collectible gold statue per enemy killed with a golden sign. Crew bodies stay recoverable. Excludes challenge files.");
             StatueValue = Config.Bind("Golden signs", "Statue value", 150, new ConfigDescription(
-                "Base value of new enemy statues before the Company buying rate. Host only.",
+                "Base price when hosting. Match the host's setting to see the same estimate on fresh statues before the game syncs prices.",
                 new AcceptableValueRange<int>(1, 1000)));
             Impact = Config.Bind("Golden signs", "Midas impact volume", .75f, new ConfigDescription(
                 "Local volume of the gold transformation sound for both golden signs. Set to zero for silence.", new AcceptableValueRange<float>(0f, 1f)));
@@ -86,7 +84,7 @@ namespace CookiesScraps
 
             try
             {
-                LoadSkins(Path.Combine(Path.GetDirectoryName(Info.Location), folder.Value));
+                LoadSkins(Path.Combine(Path.GetDirectoryName(Info.Location), ClientRuntime.FileName(folder.Value, "scraps")));
                 int count = 0;
                 foreach (var group in Groups.Values)
                     count += group.Skins.Count;
@@ -97,22 +95,18 @@ namespace CookiesScraps
                 }
                 ApplyPreset(null, null);
                 preset.SettingChanged += ApplyPreset;
-                VariantMemory.Install(harmony, Id, Logger, stable,
-                    item => item.itemProperties && Groups.ContainsKey(item.itemProperties.name), item =>
-                    {
-                        if (item.TryGetComponent<ScrapSkin>(out var skin)) skin.Refresh();
-                    });
-                harmony.PatchAll(typeof(BaseItemPatch));
+                VariantMemory.SessionEnded = BaseItemPatch.Clear;
+                VariantMemory.Install(harmony, Logger, stable, BaseItemPatch.RefreshAll);
+                BaseItemPatch.Install(harmony, Logger);
                 try { harmony.PatchAll(typeof(SignSale)); }
                 catch (Exception ex) { Logger.LogWarning("Sale bonus unavailable. " + ex.Message); }
-                try { harmony.PatchAll(typeof(Midas)); }
+                try { Midas.Install(harmony, Logger); }
                 catch (Exception ex) { Logger.LogWarning("Statue hooks unavailable. " + ex.Message); }
                 try { TrophyService.Install(harmony); }
                 catch (Exception ex) { Logger.LogWarning("Statue pickups unavailable. " + ex.Message); }
                 try { harmony.PatchAll(typeof(SignStrikes)); }
                 catch (Exception ex) { Logger.LogWarning("Golden hits unavailable. " + ex.Message); }
-                VariantHotbar.Install(harmony, Logger, icons, item =>
-                    item.TryGetComponent<ScrapSkin>(out var skin) ? skin.IconMap : null);
+                VariantHotbar.Install(harmony, Logger, icons, BaseItemPatch.Icon, BaseItemPatch.Model, TrophyItem.Icon);
                 ShowNames.SettingChanged += Refresh;
                 foreach (var group in Groups.Values)
                     group.Chance.SettingChanged += Refresh;
@@ -121,7 +115,7 @@ namespace CookiesScraps
             catch (Exception ex)
             {
                 Logger.LogError("Could not start CookiesScraps. " + ex);
-                harmony.UnpatchSelf();
+                Shutdown();
             }
         }
 
@@ -162,7 +156,7 @@ namespace CookiesScraps
                     try
                     {
                         string name = entry.Texture;
-                        if (Path.GetFileName(name) != name || !name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                        if (ClientRuntime.FileName(name, null) != name || !name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
                             throw new InvalidDataException("Expected a PNG filename in the same directory.");
                         if (!textures.TryGetValue(name, out var texture))
                         {
@@ -275,6 +269,7 @@ namespace CookiesScraps
             VariantHotbar.Uninstall();
             TrophyService.Uninstall();
             Midas.Uninstall();
+            VariantMemory.SessionEnded = null;
             VariantMemory.Uninstall();
             if (preset != null)
                 preset.SettingChanged -= ApplyPreset;
@@ -287,6 +282,7 @@ namespace CookiesScraps
                     if (skin) skin.Remove();
                 group.Active.Clear();
             }
+            BaseItemPatch.Clear();
             GoldenSigns.Release();
             CookieSignMesh.Release();
             foreach (var texture in textures.Values)
@@ -309,7 +305,7 @@ namespace CookiesScraps
     {
         internal readonly HashSet<ScrapSkin> Active = new HashSet<ScrapSkin>();
         private readonly ulong typeKey;
-        internal readonly string OriginalMap;
+        internal readonly string OriginalMap, Type;
         internal readonly ConfigEntry<int> Chance;
         internal readonly List<Skin> Skins = new List<Skin>();
         internal int TotalWeight;
@@ -319,6 +315,7 @@ namespace CookiesScraps
 
         internal SkinGroup(string type, string originalMap, ConfigEntry<int> chance)
         {
+            Type = type;
             typeKey = VariantRoll.Hash(type);
             OriginalMap = originalMap;
             Chance = chance;

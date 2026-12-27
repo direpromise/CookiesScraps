@@ -38,10 +38,11 @@ namespace CookiesScraps
             bool stop = skin == Stop;
             int w = Mathf.Min(1024, source.width), h = Mathf.Min(1024, source.height);
             var active = RenderTexture.active;
-            var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            RenderTexture rt = null;
             Texture2D map = null;
             try
             {
+                rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                 Graphics.Blit(source, rt);
                 RenderTexture.active = rt;
                 map = new Texture2D(w, h, TextureFormat.RGBA32, true);
@@ -57,14 +58,14 @@ namespace CookiesScraps
                     // Use the stock print mask in both directions. The warm ship
                     // lights turn orange midtones red, so keep the face yellow
                     // and let a darker gold edge carry the lettering contrast.
-                    var face = new Color32((byte)(202 + 53*t), (byte)(153 + 51*t + 34*shine),
-                        (byte)(16 + 25*t + 92*shine), 255);
+                    var face = new Color32((byte)(184 + 71*t), (byte)(134 + 81*t + 36*shine),
+                        (byte)(21 + 48*t + 119*shine), 255);
                     var stamp = new Color32((byte)(71 + 34*t + 24*shine),
                         (byte)(44 + 19*t + 18*shine), (byte)(3 + 8*t), 255);
                     ramp[i * 3] = stop ? face : stamp;
                     ramp[i * 3 + 1] = stop ? stamp : face;
                     ramp[i * 3 + 2] = new Color32((byte)(163 + 92*t),
-                        (byte)(115 + 77*t + 45*shine), (byte)(12 + 35*t + 90*shine), 255);
+                        (byte)(115 + 77*t + 45*shine), (byte)(20 + 45*t + 109*shine), 255);
                 }
                 for (int y = 0; y < h; ++y)
                 {
@@ -103,7 +104,7 @@ namespace CookiesScraps
             finally
             {
                 RenderTexture.active = active;
-                RenderTexture.ReleaseTemporary(rt);
+                if (rt) RenderTexture.ReleaseTemporary(rt);
             }
         }
 

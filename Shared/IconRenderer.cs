@@ -8,7 +8,8 @@ namespace CookiesShared
     {
         private const int Size = 128;
 
-        internal static Texture2D Draw(Mesh mesh, Texture map, string type, bool gold, bool rotated = false)
+        internal static Texture2D Draw(Mesh mesh, Texture map, string type, bool gold, bool rotated = false,
+            MeshFilter[] parts = null, Transform root = null, Bounds bounds = default)
         {
             Shader shader = Shader.Find("Unlit/Texture");
             if (!shader || !shader.isSupported) throw new System.NotSupportedException("Unlit texture shader unavailable.");
@@ -19,7 +20,8 @@ namespace CookiesShared
             Texture2D tex = null;
             try
             {
-                var b = mesh.bounds;
+                bool statue = parts != null && root;
+                var b = statue ? bounds : mesh.bounds;
                 bool gift = type == "GiftBox";
                 bool sign = type.EndsWith("Sign");
                 var scale = Vector3.one;
@@ -32,7 +34,12 @@ namespace CookiesShared
                 // Crop some of the signpost to make the artwork legible at HUD size.
                 if (sign) center.z += b.extents.z * .26f;
                 float half = gift ? b.extents.x * 1.76f : b.extents.z * (sign ? .83f : 1.21f);
-                if (rotated)
+                if (statue)
+                {
+                    rot = Quaternion.Inverse(Quaternion.LookRotation(new Vector3(.6f, -.25f, -1), Vector3.up));
+                    half = Mathf.Max(.01f, b.extents.magnitude * 1.04f);
+                }
+                else if (rotated)
                 {
                     // RuntimeIcons applies the stage after the item's rotation and +90° yaw.
                     if (gift)
@@ -59,8 +66,20 @@ namespace CookiesShared
                 cmd.SetRenderTarget(rt);
                 cmd.ClearRenderTarget(true, true, Color.clear);
                 cmd.SetViewProjectionMatrices(view, proj);
-                cmd.DrawMesh(mesh, model, mat, 0, 0);
-                if (mesh.subMeshCount > 1)
+                if (statue)
+                {
+                    var local = model * root.worldToLocalMatrix;
+                    foreach (var part in parts)
+                    {
+                        if (!part || !part.sharedMesh) continue;
+                        var partMesh = part.sharedMesh;
+                        var matrix = local * part.transform.localToWorldMatrix;
+                        for (int i = 0; i < partMesh.subMeshCount; i++)
+                            cmd.DrawMesh(partMesh, matrix, mat, i, 0);
+                    }
+                }
+                else cmd.DrawMesh(mesh, model, mat, 0, 0);
+                if (!statue && mesh.subMeshCount > 1)
                 {
                     var properties = new MaterialPropertyBlock();
                     properties.SetTexture("_MainTex", Texture2D.whiteTexture);

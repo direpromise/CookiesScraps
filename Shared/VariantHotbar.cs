@@ -13,7 +13,6 @@ using Object = UnityEngine.Object;
 namespace CookiesShared
 {
     // Both mods keep their own sprite cache. Never write to the shared Item asset.
-    [HarmonyPatch(typeof(PlayerControllerB), "SwitchToItemSlot")]
     internal static class VariantHotbar
     {
         private static readonly Dictionary<(Item, Texture), Sprite> icons =
@@ -28,6 +27,15 @@ namespace CookiesShared
         private const int Cell = 128;
         private static ConfigEntry<bool> enabled;
         private static Func<GrabbableObject, Texture> resolve;
+        private static Func<GrabbableObject, Mesh> model;
+        private static Func<GrabbableObject, Sprite> specialIcon;
+        private static bool warned;
+        private static void Warn(Exception ex)
+        {
+            if (warned) return;
+            warned = true;
+            log.LogWarning("Keeping original slot icon. " + ex.Message);
+        }
         private static ManualLogSource log;
 
         internal const string RuntimeIconsId = "com.github.lethalcompanymodding.runtimeicons";
@@ -39,7 +47,7 @@ namespace CookiesShared
         // the first sign skin end up on every unskinned sign.
         internal static bool TakingPhoto(Item item)
         {
-            if (ReferenceEquals(loading, null) || !item) return false;
+            if ((!loading && !rendering) || !item) return false;
             var icon = item.itemIcon;
             return icon && (ReferenceEquals(icon, loading) || ReferenceEquals(icon, rendering));
         }
@@ -54,8 +62,9 @@ namespace CookiesShared
                 return;
             try
             {
-                var type = plugin.Instance?.GetType();
-                if (type == null) return;
+                var instance = plugin.Instance;
+                if (!instance) return;
+                var type = instance.GetType();
                 var assembly = type.Assembly;
                 var refresh = assembly.GetType("RuntimeIcons.Utils.HudUtils")?.GetMethod(
                     "UpdateIconsInHUD", new[] { typeof(Item) });
@@ -83,7 +92,7 @@ namespace CookiesShared
         private static void RuntimeRefreshed(Item __0)
         {
             if (enabled == null || !enabled.Value || !__0) return;
-            UpdateSlots(GameNetworkManager.Instance?.localPlayerController, null, false, __0);
+            UpdateSlots(ClientRuntime.Local, null, false, __0);
         }
 
         private static bool HasRotation(Item item, string type)
@@ -159,13 +168,17 @@ namespace CookiesShared
         }
 
         internal static void Install(Harmony harmony, ManualLogSource logger,
-            ConfigEntry<bool> option, Func<GrabbableObject, Texture> lookup)
+            ConfigEntry<bool> option, Func<GrabbableObject, Texture> lookup, Func<GrabbableObject, Mesh> mesh,
+            Func<GrabbableObject, Sprite> special = null)
         {
             log = logger;
             resolve = lookup;
+            model = mesh;
+            specialIcon = special;
             try
             {
-                harmony.PatchAll(typeof(VariantHotbar));
+                if (!ClientRuntime.Hook(harmony, logger, typeof(PlayerControllerB), "SwitchToItemSlot",
+                    typeof(VariantHotbar), nameof(Switched))) return;
                 enabled = option;
                 ConnectRuntimeIcons(harmony);
                 option.SettingChanged += OnChange;
@@ -176,11 +189,9 @@ namespace CookiesShared
             }
         }
 
-        [HarmonyPostfix]
         private static void Switched(PlayerControllerB __instance)
         {
-            if (enabled == null || !enabled.Value || !__instance.IsOwner ||
-                __instance != GameNetworkManager.Instance?.localPlayerController) return;
+            if (enabled == null || !enabled.Value || !__instance || __instance != ClientRuntime.Local) return;
             var hud = HUDManager.Instance;
             if (!hud) return;
             // v81 writes at most one icon on a switch. Slot 50 is its item-only slot.
@@ -196,24 +207,24 @@ namespace CookiesShared
         {
             if (!item || !image) return;
             try { Apply(image, item, false); }
-            catch (Exception ex) { log.LogWarning("Keeping original slot icon. " + ex.Message); }
+            catch (Exception ex) { Warn(ex); }
         }
 
         private static void OnChange(object sender, EventArgs args)
         {
-            UpdateSlots(GameNetworkManager.Instance?.localPlayerController, null, !enabled.Value);
+            UpdateSlots(ClientRuntime.Local, null, !enabled.Value);
         }
 
         internal static void Refresh(GrabbableObject item)
         {
-            if (enabled != null && enabled.Value && (item.isHeld || item.isPocketed))
-                UpdateSlots(GameNetworkManager.Instance?.localPlayerController, item, false);
+            if (enabled != null && enabled.Value && item && (item.isHeld || item.isPocketed))
+                UpdateSlots(ClientRuntime.Local, item, false);
         }
 
         private static void UpdateSlots(PlayerControllerB player, GrabbableObject changed, bool restore, Item refreshed = null)
         {
             var hud = HUDManager.Instance;
-            if (!player || player != GameNetworkManager.Instance?.localPlayerController ||
+            if (!player ||
                 !hud || hud.itemSlotIcons == null || player.ItemSlots == null) return;
             try
             {
@@ -228,7 +239,7 @@ namespace CookiesShared
             }
             catch (Exception ex)
             {
-                log.LogWarning("Could not update a hotbar slot. " + ex.Message);
+                Warn(ex);
             }
         }
 
@@ -239,6 +250,17 @@ namespace CookiesShared
             // Let other HUD mods keep any sprite they supplied.
             bool ours = owned.Contains(slot.sprite);
             if (!ours && slot.sprite != original) return;
+
+            if (!restore && specialIcon != null)
+            {
+                var special = specialIcon(item);
+                if (special)
+                {
+                    owned.Add(special);
+                    if (slot.sprite != special) slot.sprite = special;
+                    return;
+                }
+            }
 
             Texture map = restore ? null : resolve(item);
             if (!map)
@@ -254,7 +276,8 @@ namespace CookiesShared
                 icons[key] = null;
                 string type = item.itemProperties.name;
                 bool rotated = HasRotation(item.itemProperties, type);
-                if (cells.TryGetValue(map, out var cell) && cell.Type == type && GetAtlas(rotated) is Texture2D sheet)
+                var sheet = cells.TryGetValue(map, out var cell) && cell.Type == type ? GetAtlas(rotated) : null;
+                if (sheet && cell.Index < (sheet.width / Cell) * (sheet.height / Cell))
                 {
                     int cols = sheet.width / Cell;
                     var rect = new Rect((cell.Index % cols) * Cell, (cell.Index / cols) * Cell, Cell, Cell);
@@ -274,12 +297,9 @@ namespace CookiesShared
 
         private static Sprite RenderCustom(GrabbableObject item, Texture map, string type, bool rotated)
         {
-            var filter = item.GetComponent<MeshFilter>();
-            if (!filter && item is FlashlightItem)
-                foreach (var child in item.GetComponentsInChildren<MeshFilter>(true))
-                    if (child.name == "Mesh") { filter = child; break; }
-            if (!filter || !filter.sharedMesh) return null;
-            var tex = IconRenderer.Draw(filter.sharedMesh, map, type, map.name == "Cookies gold foil", rotated);
+            var mesh = model(item);
+            if (!mesh) return null;
+            var tex = IconRenderer.Draw(mesh, map, type, map.name == "Cookies gold foil", rotated);
             try
             {
                 return Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(.5f, .5f),
@@ -297,25 +317,33 @@ namespace CookiesShared
             if (enabled != null)
             {
                 enabled.SettingChanged -= OnChange;
-                UpdateSlots(GameNetworkManager.Instance?.localPlayerController, null, true);
+                UpdateSlots(ClientRuntime.Local, null, true);
                 enabled = null;
             }
+            ClearSession();
+            if (atlas) Object.Destroy(atlas);
+            if (rotatedAtlas) Object.Destroy(rotatedAtlas);
+            rotatedAtlas = atlas = null;
+            rotatedAttempted = attempted = false;
+            overrides = null;
+            loading = rendering = null;
+            itemPath = null;
+            resolve = null;
+            model = null;
+            specialIcon = null;
+            cells.Clear();
+        }
+
+        internal static void ClearSession()
+        {
+            warned = false;
             foreach (var sprite in owned)
             {
                 if (!sprite) continue;
                 if (sprite.texture != atlas && sprite.texture != rotatedAtlas) Object.Destroy(sprite.texture);
                 Object.Destroy(sprite);
             }
-            if (atlas) Object.Destroy(atlas);
-            if (rotatedAtlas) Object.Destroy(rotatedAtlas);
-            rotatedAtlas = atlas = null;
-            rotatedAttempted = attempted = false;
             poses.Clear();
-            overrides = null;
-            loading = rendering = null;
-            itemPath = null;
-            resolve = null;
-            cells.Clear();
             icons.Clear();
             owned.Clear();
         }

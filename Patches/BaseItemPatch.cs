@@ -6,27 +6,67 @@ using UnityEngine;
 
 namespace CookiesScraps
 {
-    [HarmonyPatch(typeof(GrabbableObject))]
     internal static class BaseItemPatch
     {
-        [HarmonyPostfix, HarmonyPatch(nameof(GrabbableObject.Start))]
+        private static readonly Dictionary<GrabbableObject, ScrapSkin> views =
+            new Dictionary<GrabbableObject, ScrapSkin>();
+
+        internal static void Install(Harmony harmony, BepInEx.Logging.ManualLogSource log)
+        {
+            ClientRuntime.Hook(harmony, log, typeof(GrabbableObject), "Start", typeof(BaseItemPatch),
+                nameof(AfterStart), signature: System.Type.EmptyTypes);
+            ClientRuntime.Hook(harmony, log, typeof(GrabbableObject), "SetScrapValue", typeof(BaseItemPatch),
+                nameof(AfterValue), signature: new[] { typeof(int) });
+        }
+
+        internal static void RefreshAll()
+        {
+            foreach (var view in views.Values) if (view) view.Refresh();
+        }
+
+        internal static void Clear()
+        {
+            views.Clear();
+            foreach (var group in CookiesScrapsBase.Groups.Values) group.Active.Clear();
+            SignGlitter.ResetView();
+            SignStrikes.Reset();
+            Midas.Clear();
+            TrophyItem.ClearViews();
+        }
+
+        internal static void Forget(GrabbableObject item)
+        {
+            if (!ReferenceEquals(item, null)) views.Remove(item);
+        }
+
+        internal static Texture Icon(GrabbableObject item) =>
+            views.TryGetValue(item, out var skin) && skin ? skin.IconMap : null;
+
+        internal static Mesh Model(GrabbableObject item) =>
+            views.TryGetValue(item, out var skin) && skin ? skin.Model : null;
+
         [HarmonyAfter(VariantHotbar.RuntimeIconsId)]
         private static void AfterStart(GrabbableObject __instance)
         {
-            if (!__instance.itemProperties ||
-                !CookiesScrapsBase.Groups.TryGetValue(__instance.itemProperties.name, out var group) ||
-                group.TotalWeight == 0 || __instance.GetComponent<ScrapSkin>())
+            if (!__instance || !__instance.itemProperties) return;
+            string type = __instance.itemProperties.name;
+            if (type == "GoldBar")
+            {
+                TrophyService.ObserveBar(__instance);
                 return;
-
-            __instance.gameObject.AddComponent<ScrapSkin>().Init(__instance, group);
+            }
+            if (!CookiesScrapsBase.Groups.TryGetValue(type, out var group) ||
+                group.TotalWeight == 0 || views.ContainsKey(__instance)) return;
+            var skin = __instance.gameObject.AddComponent<ScrapSkin>();
+            views.Add(__instance, skin);
+            skin.Init(__instance, group);
         }
 
-        // A late join or a moon spawn can deliver the host's value after Start.
-        [HarmonyPostfix, HarmonyPatch(nameof(GrabbableObject.SetScrapValue))]
-        private static void AfterValue(GrabbableObject __instance)
+        private static void AfterValue(GrabbableObject __instance) => Refresh(__instance);
+
+        internal static void Refresh(GrabbableObject item)
         {
-            if (__instance.TryGetComponent<ScrapSkin>(out var skin))
-                skin.Refresh();
+            if (item && views.TryGetValue(item, out var skin) && skin) skin.Refresh();
         }
     }
 
@@ -37,6 +77,7 @@ namespace CookiesScraps
         private GrabbableObject item;
         private SkinGroup group;
         internal Texture IconMap => current?.Map;
+        internal Mesh Model { get; private set; }
         private Skin current, lastForced;
         private ScanNodeProperties scan;
         private string originalName, appliedName;
@@ -50,10 +91,24 @@ namespace CookiesScraps
             group = skins;
             isScrap = item.itemProperties.isScrap;
             group.Active.Add(this);
+            OnEnable();
+        }
+
+        private void OnEnable()
+        {
+            if (!item || !isActiveAndEnabled) return;
+            waiting = false;
             if (item.IsSpawned && !VariantHotbar.TakingPhoto(item.itemProperties))
                 Refresh();
             else
                 StartCoroutine(WaitForSpawn());
+        }
+
+        private void OnDisable()
+        {
+            if (!waiting) return;
+            StopAllCoroutines();
+            waiting = false;
         }
 
         private void FindSurfaces()
@@ -63,6 +118,7 @@ namespace CookiesScraps
             {
                 // Match the original texture on the housing and strap. Never edit
                 // the flashlight bulb, beam, scan trigger or shared material.
+                if (!renderer) continue;
                 var materials = renderer.sharedMaterials;
                 for (int i = 0; i < materials.Length; i++)
                 {
@@ -71,7 +127,11 @@ namespace CookiesScraps
                         continue;
                     var map = material.GetTexture(BaseMap);
                     if (map && map.name == group.OriginalMap)
-                        surfaces.Add(new Surface(renderer, i));
+                    {
+                        renderer.TryGetComponent<MeshFilter>(out var filter);
+                        if (!Model && filter) Model = filter.sharedMesh;
+                        surfaces.Add(new Surface(renderer, i, filter, map));
+                    }
                 }
             }
             scan = item.GetComponentInChildren<ScanNodeProperties>(true);
@@ -80,14 +140,9 @@ namespace CookiesScraps
         private IEnumerator WaitForSpawn()
         {
             waiting = true;
-            for (int i = 0; i < 8 && item && !item.IsSpawned; i++)
+            float limit = Time.realtimeSinceStartup + 5f;
+            while (item && !item.IsSpawned && Time.realtimeSinceStartup < limit)
                 yield return null;
-            if (item && !item.IsSpawned)
-            {
-                var delay = new WaitForSecondsRealtime(.25f);
-                while (item && !item.IsSpawned)
-                    yield return delay;
-            }
             // Only newly rendered base icons need this brief delay. A stalled
             // or disabled third-party camera must never disable a world skin.
             float deadline = Time.realtimeSinceStartup + 2f;
@@ -100,7 +155,7 @@ namespace CookiesScraps
 
         internal void Refresh()
         {
-            if (waiting || !item || !item.IsSpawned)
+            if (waiting || !item || !item.itemProperties || !item.IsSpawned)
                 return;
 
             // Only the roll inputs affect a skin. A scanner toggle never rerolls it.
@@ -118,7 +173,7 @@ namespace CookiesScraps
             lastId = id;
             lastChance = chance;
             lastForced = group.Forced;
-            Skin next = GoldenSigns.Roll(item.itemProperties.name, value, id) ??
+            Skin next = GoldenSigns.Roll(group.Type, value, id) ??
                 group.Forced ?? group.Choose(value, id, chance);
             if (next == current)
             {
@@ -156,7 +211,11 @@ namespace CookiesScraps
             }
         }
 
-        private void OnDestroy() => group?.Active.Remove(this);
+        private void OnDestroy()
+        {
+            BaseItemPatch.Forget(item);
+            group?.Active.Remove(this);
+        }
 
         internal void Remove()
         {
@@ -182,6 +241,8 @@ namespace CookiesScraps
 
 
             private SignGlitter glitter;
+            private readonly MeshFilter filter;
+            private readonly Texture source;
             private MeshFilter modelFilter;
             private Mesh originalMesh;
 
@@ -198,7 +259,7 @@ namespace CookiesScraps
                     modelFilter = null;
                 }
                 if (!enable) return true;
-                if (slot != 0 || !renderer.TryGetComponent<MeshFilter>(out var filter)) return false;
+                if (slot != 0 || !filter) return false;
                 var mesh = filter.sharedMesh;
                 if (!mesh || mesh.subMeshCount != 1) return false;
                 var cookie = CookieSignMesh.Model;
@@ -208,10 +269,12 @@ namespace CookiesScraps
                 return true;
             }
 
-            internal Surface(MeshRenderer renderer, int slot)
+            internal Surface(MeshRenderer renderer, int slot, MeshFilter filter, Texture source)
             {
                 this.renderer = renderer;
                 this.slot = slot;
+                this.filter = filter;
+                this.source = source;
             }
 
             internal void Apply(Skin skin)
@@ -233,7 +296,7 @@ namespace CookiesScraps
                     if (skin == null) return;
                 }
                 if (gold && !skin.Map)
-                    GoldenSigns.Prepare(skin, renderer.sharedMaterials[slot].GetTexture(BaseMap));
+                    GoldenSigns.Prepare(skin, source);
                 renderer.GetPropertyBlock(Block, slot);
                 if (skin == null)
                 {

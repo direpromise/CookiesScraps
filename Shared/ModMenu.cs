@@ -46,8 +46,11 @@ namespace CookiesShared
                     {
                         var icon = new Texture2D(2, 2);
                         if (icon.LoadImage(reader.ReadBytes((int)stream.Length), true))
+                        {
                             LethalConfigManager.SetModIcon(Sprite.Create(icon, new Rect(0, 0, icon.width, icon.height),
                                 new Vector2(.5f, .5f), 100f, 0, SpriteMeshType.FullRect));
+                        }
+                        else UnityEngine.Object.Destroy(icon);
                     }
                 }
             }

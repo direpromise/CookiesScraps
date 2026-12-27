@@ -27,6 +27,16 @@ namespace CookiesShared
             }
         }
 
+        internal static ulong StableId(int type) =>
+            unchecked((uint)type * 0x9e3779b97f4a7c15UL);
+
+        // Cap the host adjustment before the game's normal buying-rate calculation.
+        internal static int SaleAmount(int value, int multiplier)
+        {
+            if (value <= 0 || multiplier <= 1) return value;
+            return (int)System.Math.Min(int.MaxValue, (long)value * System.Math.Min(20, multiplier));
+        }
+
         // SplitMix64 finalizer spreads consecutive object IDs and play counts across the distribution.
         private static ulong Mix(ulong x)
         {

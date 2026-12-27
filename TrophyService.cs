@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using CookiesShared;
 using HarmonyLib;
-using Unity.Collections;
+using System.Reflection.Emit;
 using Unity.Netcode;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -16,36 +16,32 @@ namespace CookiesScraps
     internal static class TrophyService
     {
         private const string Key = "ChocolateCookies.CookiesScraps.Trophies.v1";
-        private const string Subscribe = Key + ".Join";
-        private static CustomMessagingManager messages;
-        private static readonly HashSet<ulong> subscribers = new HashSet<ulong>();
-        private static bool installed;
+        private static bool installed, warned, saveHook, loadHook, capturing;
+        private static int saveIndex, loadIndex;
 
         internal static void Install(Harmony harmony)
         {
             harmony.PatchAll(typeof(TrophyService));
-            VariantMemory.OnSavingItem = SaveItem;
-            VariantMemory.OnRestoringItem = RestoreItem;
-            VariantMemory.OnSaved = Commit;
-            VariantMemory.HostReady = Request;
             installed = true;
         }
 
         internal static void Uninstall()
         {
             installed = false;
-            VariantMemory.OnSavingItem = VariantMemory.OnRestoringItem = null;
-            VariantMemory.OnSaved = null;
-            VariantMemory.HostReady = null;
             Clear();
         }
 
-        private static void Warn(Exception ex) => Debug.LogWarning("[CookiesScraps] Gold statue. " + ex);
+        private static void Warn(Exception ex)
+        {
+            if (warned) return;
+            warned = true;
+            Debug.LogWarning("[CookiesScraps] Gold statue. " + ex.Message);
+        }
 
         internal static void Schedule(EnemyAI enemy, GoldStatue statue, byte[] pose, Vector3? contact)
         {
             var round = StartOfRound.Instance;
-            if (!installed || !round || pose == null) return;
+            if (!installed || !round || !enemy || !statue || pose == null) return;
             var origin = contact ?? (enemy.transform.position + Vector3.up * 1.15f);
             round.StartCoroutine(Drop(round, enemy, origin, statue, pose, CookiesScrapsBase.StatueValue.Value));
         }
@@ -54,9 +50,21 @@ namespace CookiesScraps
         {
             // The pose was sampled before the death handler. Never pay for a failed kill.
             yield return null;
-            if (enemy && enemy.IsSpawned && !enemy.isEnemyDead) yield break;
-            yield return new WaitForSeconds(1.8f);
-            if (!statue || !round || !round.IsServer || !round.IsSpawned || round.shipIsLeaving ||
+            if (enemy && enemy.IsSpawned && !enemy.isEnemyDead)
+            {
+                if (statue) Object.Destroy(statue.gameObject);
+                yield break;
+            }
+            // Wait for contact and a short settling period. A lost or
+            // out-of-bounds body must never stall a pickup indefinitely.
+            float deadline = Time.time + 5f;
+            while (statue && statue.gameObject.activeInHierarchy && !statue.Landed && Time.time < deadline)
+            {
+                if (!round || !round.IsSpawned || round.shipIsLeaving || !installed) yield break;
+                yield return null;
+            }
+            if (!statue || !round || round != StartOfRound.Instance || !round.IsServer || !round.IsSpawned ||
+                !round.allItemsList || round.allItemsList.itemsList == null || round.shipIsLeaving ||
                 !CookiesScrapsBase.NormalHost || !CookiesScrapsBase.SellStatues.Value || !installed) yield break;
             try
             {
@@ -68,7 +76,8 @@ namespace CookiesScraps
                     var pos = origin + Vector3.up * .06f;
                     int mask = round.collidersAndRoomMaskAndDefault;
                     bool grounded = Physics.Raycast(pos, Vector3.down, out var hit, 16, mask, QueryTriggerInteraction.Ignore);
-                    if (statue.TryGetComponent<Rigidbody>(out var body))
+                    var body = statue.Body;
+                    if (body && statue.Landed)
                     {
                         var at = body.worldCenterOfMass;
                         at.y = pos.y;
@@ -82,20 +91,21 @@ namespace CookiesScraps
                         }
                     }
                     if (grounded) pos = hit.point + Vector3.up * .25f;
-                    bool ship = grounded && hit.transform.IsChildOf(round.elevatorTransform) &&
+                    bool ship = grounded && hit.transform && round.elevatorTransform && round.shipBounds &&
+                        hit.transform.IsChildOf(round.elevatorTransform) &&
                         round.shipBounds.bounds.Contains(pos);
                     var go = Object.Instantiate(type.spawnPrefab, pos, Quaternion.identity,
                         ship ? round.elevatorTransform : round.propsContainer);
                     var item = go.GetComponent<GrabbableObject>();
                     try
                     {
+                        if (!item || !item.NetworkObject) throw new InvalidDataException("Invalid vanilla gold bar.");
                         item.isInElevator = item.isInShipRoom = ship;
                         item.SetScrapValue(value);
                         item.NetworkObject.Spawn(true);
                     }
                     catch { if (!item || !item.IsSpawned) Object.Destroy(go); throw; }
-                    var trophy = Attach(item, data, value, true);
-                    foreach (var peer in subscribers) Send(peer, trophy, true);
+                    Attach(item, data, statue);
                     break;
                 }
             }
@@ -104,143 +114,77 @@ namespace CookiesScraps
 
         private static bool Bar(GrabbableObject item) => item && item.itemProperties && item.itemProperties.name == "GoldBar";
 
-        private static TrophyItem Attach(GrabbableObject item, byte[] data, int price, bool fresh)
+        private static void Attach(GrabbableObject item, byte[] data, GoldStatue cast)
         {
-            if (item.TryGetComponent<TrophyItem>(out var existing)) return existing;
+            if (!Bar(item) || data == null || data.Length < 13 || item.TryGetComponent<TrophyItem>(out _)) return;
             var trophy = item.gameObject.AddComponent<TrophyItem>();
             trophy.Item = item;
             trophy.Data = data;
-            trophy.Price = price;
-            if (item.scrapValue != price) item.SetScrapValue(price);
-            if (fresh) Midas.Condense(BitConverter.ToUInt64(data, 4));
-            try { trophy.Show(); }
-            catch (Exception ex) { Warn(ex); }
-            return trophy;
-        }
-
-        // A modded host announces itself using the existing variant handshake.
-        // Unmodded peers never receive pose packets. Guests cannot submit loot.
-        [HarmonyPostfix, HarmonyPatch(typeof(NetworkManager), nameof(NetworkManager.StartHost))]
-        private static void Host(NetworkManager __instance, bool __result)
-        {
-            if (!__result) return;
-            Clear();
-            messages = __instance.CustomMessagingManager;
-            messages?.RegisterNamedMessageHandler(Subscribe, Join);
-        }
-
-        [HarmonyPostfix, HarmonyPatch(typeof(NetworkManager), nameof(NetworkManager.StartClient))]
-        private static void Client(NetworkManager __instance, bool __result)
-        {
-            if (!__result || __instance.IsServer) return;
-            Clear();
-            messages = __instance.CustomMessagingManager;
-            messages?.RegisterNamedMessageHandler(Key, Receive);
-        }
-
-        private static void Request()
-        {
-            if (messages == null) return;
-            using (var w = new FastBufferWriter(1, Allocator.Temp))
-            {
-                w.WriteValueSafe((byte)1);
-                messages.SendNamedMessage(Subscribe, NetworkManager.ServerClientId, w);
-            }
-        }
-
-        private static void Join(ulong peer, FastBufferReader reader)
-        {
-            var net = NetworkManager.Singleton;
-            if (!net || !net.IsServer || peer == NetworkManager.ServerClientId ||
-                reader.Length - reader.Position != 1 || !net.ConnectedClients.ContainsKey(peer)) return;
-            reader.ReadValueSafe(out byte version);
-            if (version != 1 || !subscribers.Add(peer)) return;
-            var backlog = new List<TrophyItem>();
-            foreach (var obj in net.SpawnManager.SpawnedObjectsList)
-                if (obj && obj.TryGetComponent<TrophyItem>(out var trophy)) backlog.Add(trophy);
-            if (backlog.Count != 0) net.StartCoroutine(CatchUp(net, peer, backlog));
-        }
-
-        private static IEnumerator CatchUp(NetworkManager net, ulong peer, List<TrophyItem> items)
-        {
-            // Spread a full ship over multiple frames and skip items sold in the meantime.
-            var session = messages;
-            int bytes = 0;
-            foreach (var item in items)
-            {
-                if (session != messages || !net || !net.IsListening || !net.ConnectedClients.ContainsKey(peer)) yield break;
-                if (!item || !item.Item || !item.Item.IsSpawned) continue;
-                Send(peer, item, false);
-                bytes += item.Data.Length;
-                if (bytes >= 8192) { bytes = 0; yield return null; }
-            }
-        }
-
-        private static void Send(ulong peer, TrophyItem trophy, bool fresh)
-        {
-            if (messages == null || !NetworkManager.Singleton.ConnectedClients.ContainsKey(peer)) return;
             try
             {
-                using (var w = new FastBufferWriter(13 + trophy.Data.Length, Allocator.Temp))
-                {
-                    w.WriteValueSafe(trophy.Item.NetworkObjectId);
-                    w.WriteValueSafe(trophy.Price);
-                    byte state = (byte)(fresh ? 1 : 0);
-                    if (trophy.Item.isInElevator) state |= 2;
-                    if (trophy.Item.isInShipRoom) state |= 4;
-                    w.WriteValueSafe(state);
-                    w.WriteBytesSafe(trophy.Data, trophy.Data.Length);
-                    messages.SendNamedMessage(Key, peer, w, NetworkDelivery.ReliableFragmentedSequenced);
-                }
+                trophy.Show();
+                if (cast) trophy.PresentBody(cast);
             }
             catch (Exception ex) { Warn(ex); }
         }
 
-        private static void Receive(ulong peer, FastBufferReader reader)
+        // A client only changes the appearance of an existing vanilla pickup.
+        // Never change a positive price, ownership, transform or spawn state.
+        internal static void ObserveBar(GrabbableObject item)
         {
-            var net = NetworkManager.Singleton;
-            int length = reader.Length - reader.Position - 13;
-            if (!net || net.IsServer || peer != NetworkManager.ServerClientId ||
-                length < 13 || length > TrophyPose.Limit) return;
-            reader.ReadValueSafe(out ulong id);
-            reader.ReadValueSafe(out int price);
-            reader.ReadValueSafe(out byte state);
-            if (price < 1 || price > 1000 || state > 7) return;
-            var data = new byte[length];
-            reader.ReadBytesSafe(ref data, length);
-            net.StartCoroutine(Apply(net, id, price, state, data));
+            var round = StartOfRound.Instance;
+            if (!installed || !item || !item.IsSpawned || item.IsServer || !round || round.inShipPhase ||
+                round.isChallengeFile || item.isHeld || item.isPocketed || !CookiesScrapsBase.Statues.Value) return;
+            var cast = Midas.FindDrop(item.transform.position);
+            if (!cast) return;
+            Attach(item, cast.TakePose(), cast);
+            // Vanilla spawns a fresh bar with zero value on guests. Use the
+            // local setting only until a positive value arrives from the game.
+            // Never run level-wide scrap synchronization for one new pickup.
+            if (item && !item.IsServer && item.scrapValue == 0)
+                item.SetScrapValue(CookiesScrapsBase.StatueValue.Value);
         }
 
-        private static IEnumerator Apply(NetworkManager net, ulong id, int price, byte state, byte[] data)
+        [HarmonyTranspiler, HarmonyPatch(typeof(GameNetworkManager), "SaveItemsInShip")]
+        private static IEnumerable<CodeInstruction> ObserveSave(IEnumerable<CodeInstruction> instructions) =>
+            Observe(instructions, AccessTools.PropertyGetter(typeof(Component), "transform"), nameof(CaptureTrophy));
+
+        [HarmonyTranspiler, HarmonyPatch(typeof(StartOfRound), "LoadShipGrabbableItems")]
+        private static IEnumerable<CodeInstruction> ObserveLoad(IEnumerable<CodeInstruction> instructions) =>
+            Observe(instructions, AccessTools.PropertyGetter(typeof(NetworkBehaviour), "NetworkObject"), nameof(RestoreTrophy));
+
+        // At both v81 call sites the grabbable is already on the stack. Leave
+        // the original reference, array values and vanilla control flow intact.
+        private static IEnumerable<CodeInstruction> Observe(IEnumerable<CodeInstruction> instructions,
+            System.Reflection.MethodInfo getter, string callback)
         {
-            // Spawn and fragmented data use different streams. Either can arrive first.
-            var session = messages;
-            float until = Time.realtimeSinceStartup + 12;
-            while (session == messages && net && net.IsListening && Time.realtimeSinceStartup < until)
+            var body = new List<CodeInstruction>(instructions);
+            int at = body.FindIndex(op => op.Calls(getter));
+            bool saving = callback == nameof(CaptureTrophy);
+            bool supported = at >= 0 && body.FindLastIndex(op => op.Calls(getter)) == at;
+            if (saving) saveHook = supported;
+            else loadHook = supported;
+            if (!supported)
             {
-                if (net.SpawnManager.SpawnedObjects.TryGetValue(id, out var obj))
-                {
-                    if (obj && obj.TryGetComponent<GrabbableObject>(out var item) && Bar(item))
-                    {
-                        if ((state & 2) != 0 && !item.isHeld && StartOfRound.Instance)
-                        {
-                            var ship = StartOfRound.Instance.elevatorTransform;
-                            if (item.transform.parent && item.transform.parent != ship)
-                            {
-                                var parent = item.transform.parent;
-                                item.startFallingPosition = ship.InverseTransformPoint(parent.TransformPoint(item.startFallingPosition));
-                                item.targetFloorPosition = ship.InverseTransformPoint(parent.TransformPoint(item.targetFloorPosition));
-                                item.transform.SetParent(ship, true);
-                            }
-                            item.isInElevator = true;
-                            item.isInShipRoom = (state & 4) != 0;
-                        }
-                        Attach(item, data, price, (state & 1) != 0);
-                    }
-                    yield break;
-                }
-                yield return null;
+                Debug.LogWarning("Skipping an incompatible ship hook: " + callback);
+                return body;
             }
+            body.InsertRange(at, new[]
+            {
+                new CodeInstruction(OpCodes.Dup).MoveLabelsFrom(body[at]),
+                new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(TrophyService), callback))
+            });
+            return body;
+        }
+
+        private static int Cm(float x) => Mathf.RoundToInt(x * 100f);
+
+        private static VariantStamp Stamp(int index, GrabbableObject item)
+        {
+            var p = item.transform.position;
+            var type = item.itemProperties;
+            return new VariantStamp(index, type.itemId, type.isScrap ? item.scrapValue : 0,
+                Cm(p.x), Cm(p.y), Cm(p.z));
         }
 
         // Extra save data is independent of the vanilla ship arrays. Stamp each
@@ -252,27 +196,42 @@ namespace CookiesScraps
         private const int MaxRecords = 1024;
 
         [HarmonyPrefix, HarmonyPatch(typeof(GameNetworkManager), "SaveItemsInShip")]
-        private static void StartSave()
+        private static void StartSave(GameNetworkManager __instance)
+        {
+            var round = StartOfRound.Instance;
+            capturing = installed && saveHook && loadHook && __instance && __instance.isHostingGame &&
+                round && !round.isChallengeFile;
+            saveIndex = 0;
+            ResetSave();
+        }
+
+        private static void ResetSave()
         {
             stamps.Clear();
             poses.Clear();
         }
 
-        private static void SaveItem(int index, GrabbableObject item)
+        private static void CaptureTrophy(GrabbableObject item)
         {
+            if (!capturing) return;
+            int index = saveIndex++;
             try
             {
                 if (Bar(item) && poses.Count < MaxRecords && item.TryGetComponent<TrophyItem>(out var trophy))
                 {
-                    VariantMemory.Stamp(index, item).Write(stamps, (ulong)poses.Count);
+                    Stamp(index, item).Write(stamps, (ulong)poses.Count);
                     poses.Add(trophy.Data);
                 }
             }
             catch (Exception ex) { Warn(ex); }
         }
 
-        private static void Commit(string file)
+        [HarmonyPostfix, HarmonyPatch(typeof(GameNetworkManager), "SaveItemsInShip")]
+        private static void Commit(GameNetworkManager __instance)
         {
+            if (!capturing || !__instance) return;
+            capturing = false;
+            string file = __instance.currentSaveFileName;
             try
             {
                 if (poses.Count == 0)
@@ -290,14 +249,15 @@ namespace CookiesScraps
                 }
             }
             catch (Exception ex) { Warn(ex); }
-            finally { StartSave(); }
+            finally { ResetSave(); }
         }
 
         [HarmonyPrefix, HarmonyPatch(typeof(StartOfRound), "LoadShipGrabbableItems")]
         private static void Load(StartOfRound __instance)
         {
             EndLoad();
-            if (__instance.isChallengeFile || !__instance.IsServer) return;
+            loadIndex = 0;
+            if (!installed || !loadHook || !saveHook || !__instance || __instance.isChallengeFile || !__instance.IsServer || !GameNetworkManager.Instance) return;
             try
             {
                 var file = GameNetworkManager.Instance.currentSaveFileName;
@@ -322,13 +282,14 @@ namespace CookiesScraps
             catch (Exception ex) { Warn(ex); }
         }
 
-        private static void RestoreItem(int index, GrabbableObject item)
+        private static void RestoreTrophy(GrabbableObject item)
         {
+            int index = loadIndex++;
             try
             {
-                if (loaded != null && Bar(item) && VariantMemory.Stamp(index, item).TryRead(loaded, ref cursor, out var i)
+                if (loaded != null && Bar(item) && Stamp(index, item).TryRead(loaded, ref cursor, out var i)
                     && i < (ulong)poses.Count)
-                    Attach(item, poses[(int)i], item.scrapValue, false);
+                    Attach(item, poses[(int)i], null);
             }
             catch (Exception ex) { Warn(ex); }
         }
@@ -346,80 +307,8 @@ namespace CookiesScraps
         {
             EndLoad();
             stamps.Clear();
-            subscribers.Clear();
-            messages?.UnregisterNamedMessageHandler(Key);
-            messages?.UnregisterNamedMessageHandler(Subscribe);
-            messages = null;
+            capturing = warned = false;
             TrophyPose.Clear();
-        }
-    }
-
-    internal sealed class TrophyItem : MonoBehaviour
-    {
-        internal GrabbableObject Item;
-        internal byte[] Data;
-        internal int Price;
-        private Renderer original;
-        private GameObject anchor;
-
-        internal void Show()
-        {
-            if (!CookiesScrapsBase.Statues.Value) { enabled = false; return; }
-            var model = new GameObject("Midas miniature").AddComponent<GoldStatue>();
-            try
-            {
-                string name = TrophyPose.Build(Data, model);
-                Bounds bounds = model.Shape;
-                Vector3 s = bounds.size;
-                float extent = Mathf.Max(s.x, Mathf.Max(s.y, s.z));
-                if (!(extent > .001f && extent < 1000)) throw new InvalidDataException("Empty statue");
-                float scale = .54f / extent;
-                var graphics = GetComponentsInChildren<MeshRenderer>(true);
-                var size = transform.lossyScale;
-                anchor = new GameObject("Statue grip");
-                anchor.transform.SetParent(transform, false);
-                anchor.transform.localScale = new Vector3(1 / size.x, 1 / size.y, 1 / size.z);
-                var q = Quaternion.Inverse(Quaternion.Euler(Item.itemProperties.restingRotation));
-                model.transform.SetParent(anchor.transform, false);
-                model.transform.localRotation = q;
-                model.transform.localScale = Vector3.one * scale;
-                model.transform.localPosition = q * (Vector3.up * (s.y * scale * .5f - Item.itemProperties.verticalOffset)
-                    - bounds.center * scale);
-                // Match the grab target to the visible miniature. Keep the
-                // stock layer, interaction range, inventory weight and scan node.
-                if (TryGetComponent<BoxCollider>(out var box))
-                {
-                    var center = model.transform.TransformPoint(bounds.center);
-                    box.center = transform.InverseTransformPoint(center);
-                    Vector3 dimensions = Vector3.Max(Vector3.one * .25f, s * scale);
-                    var local = q * dimensions;
-                    box.size = new Vector3(Mathf.Abs(local.x / size.x), Mathf.Abs(local.y / size.y), Mathf.Abs(local.z / size.z));
-                }
-                var node = GetComponentInChildren<ScanNodeProperties>(true);
-                if (node) node.headerText = "Golden " + name + " statue";
-                foreach (var r in graphics)
-                {
-                    if (!r || r.gameObject.layer == 22 || r.gameObject.layer == 14) continue;
-                    if (!original) original = r;
-                    r.forceRenderingOff = true;
-                }
-            }
-            catch
-            {
-                Destroy(model.gameObject);
-                if (anchor) Destroy(anchor);
-                enabled = false;
-                throw;
-            }
-        }
-
-        // Use the stock bar mesh as a visibility signal even if the item cached
-        // its renderer list before the pose arrived.
-        private void LateUpdate()
-        {
-            if (!anchor || !Item) return;
-            bool visible = !Item.isPocketed && !Item.deactivated && (!original || original.enabled);
-            if (anchor.activeSelf != visible) anchor.SetActive(visible);
         }
     }
 }

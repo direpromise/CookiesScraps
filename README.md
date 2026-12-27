@@ -15,7 +15,7 @@ Have an idea for a sign or flashlight? Come show me in our Discord server!
 
 - Gives your stop signs, yield signs & flashlights a chance to spawn with a different design! 😳
 - Look at your hotbar! You can tell which flashlight you picked up without switching slots. 🔦
-- Using  Your signs & flashlights use its angles in the hotbar too! 🔦
+- Using [RuntimeIcons Better Rotations](https://thunderstore.io/c/lethal-company/p/debbicar/RuntimeIcons_BetterRotations/)? Your signs & flashlights use its angles in the hotbar too! 🔦
 - It's client-side! You can join anybody, even if they don't have any mods installed.
 - Ordinary signs & flashlights work just like before. Sadly, you still can't eat the Cookie Sign. 😔
 
@@ -27,13 +27,13 @@ Hosting a regular save with CookiesScraps? Golden signs sell for **5×** their u
 
 ## 🗿 THE MIDAS TOUCH
 
-BONK! 🔔 A golden sign kill freezes the victim in gold, right down to their outfit. The statue tips over in the pose they were in when you hit them. 🏆
+BONK! 🔔 Land a killing blow and watch them turn to shiny gold! The statue falls over in the exact pose you hit them in. 🏆
 
 - Both golden signs play the Golden Frying Pan transformation sound from Valve's Team Fortress 2! 🍳 Friends with CookiesScraps hear it on the same kill. Each player controls their own volume.
 - No extra damage to crewmates. The one-hit bonus is for enemies only.
-- Hosting with CookiesScraps? Give it a couple seconds and that giant gold monster shrinks into a little statue you can take home! 🏆
+- Hosting with CookiesScraps? The golden body stays full-size where it falls. Pick it up and watch it shrink into your hand! It stays small when you put it down. Your hotbar shows the statue too. 🏆
 - Keep it on your ship or sell it at the Company for **$150** before the buying rate. One statue per enemy. Your crewmates still need a proper rescue! 🫡
-- Your friends with CookiesScraps see the same little statue, even after you save and reload. Anyone without it can still carry and sell a regular gold bar. Their scanner may show a different price until the next ship sync. The host handles the payout.
+- The host saves the pose. Friends with CookiesScraps who see the kill can match the nearby pickup to their own statue. Vanilla players and anyone who missed the kill see a regular gold bar. Match the host's **Statue value** for the same scanner estimate on new drops. Vanilla scanners can show **$0** on a fresh drop. The Company still pays the host’s price at the current buying rate.
 - Under **LethalConfig → CookiesScraps → Golden signs**, turn off **Host sellable statues** to keep the big statues for the round, or change **Statue value** for future drops. No statue drops in challenge saves or on vanilla hosts.
 - The bees and locusts get their own little golden swarm. 🐝
 - Want some peace and quiet? Turn down **Midas impact volume** in **LethalConfig → CookiesScraps → Golden signs**. **Midas statues** toggles the visuals separately.
@@ -42,7 +42,7 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 ---
 
-# 👇 Currently added 👇 [1.3.11]
+# 👇 Currently added 👇 [1.3.14]
 
 ## 🛑 Stop Signs
 
@@ -76,9 +76,9 @@ Apply a preset while you're on the ship and watch the signs, flashlights & hotba
 
 # 👥 Playing with friends?
 
-Use the same version, skins, chances & preset to see the same designs. If the host has CookiesScraps, each item remembers its own skin when you move it, stack it or reload the save.
+Match your version, skins, chances, preset and stability setting with friends. Moving items keeps their designs. A reload can assign new IDs.
 
-On a vanilla host, turn on **Stable on vanilla hosts** together if you want the designs to stick after moving things. Signs of the same type and price will match, and so will flashlights of the same type. Mixed stacks can still swap designs when reloaded. It's off by default for more variety!
+Want the same design after a reload? Turn on **Stable on vanilla hosts** together. It works on modded hosts too! Signs of the same type and price will match, and so will flashlights of the same type. It's off by default for more variety!
 
 # 📦 How to install
 

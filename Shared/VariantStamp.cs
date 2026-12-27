@@ -33,7 +33,7 @@ namespace CookiesShared
         internal bool TryRead(int[] rows, ref int cursor, out ulong seed)
         {
             seed = 0;
-            if (rows == null || rows.Length % Width != 0) return false;
+            if (rows == null || rows.Length % Width != 0 || (uint)cursor > (uint)rows.Length || cursor % Width != 0) return false;
             while (cursor < rows.Length && rows[cursor] < index)
                 cursor += Width;
             if (cursor >= rows.Length || rows[cursor] != index) return false;
