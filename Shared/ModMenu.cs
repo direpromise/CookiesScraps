@@ -17,14 +17,14 @@ namespace CookiesShared
             => RegisterWithRestart(log, description, null, entries);
 
         internal static void RegisterWithRestart(ManualLogSource log, string description,
-            ConfigEntry<bool> restartToggle, params ConfigEntryBase[] entries)
+            ConfigEntry<bool>[] restartToggles, params ConfigEntryBase[] entries)
         {
             if (!Chainloader.PluginInfos.ContainsKey(Id))
                 return;
 
             try
             {
-                AddControls(description, restartToggle, entries);
+                AddControls(description, restartToggles, entries);
             }
             catch (Exception ex)
             {
@@ -32,9 +32,27 @@ namespace CookiesShared
             }
         }
 
+        internal static void Button(ManualLogSource log, string section, string name, string help, string label, Action click)
+        {
+            if (!Chainloader.PluginInfos.ContainsKey(Id)) return;
+            try
+            {
+                AddButton(section, name, help, label, () =>
+                {
+                    try { click(); }
+                    catch (Exception ex) { ClientRuntime.WarnOnce("Cannot open " + name + ".", ex); }
+                });
+            }
+            catch (Exception e) { log.LogWarning("Cannot add " + name + ". " + e.Message); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AddButton(string section, string name, string help, string label, Action click) =>
+            LethalConfigManager.AddConfigItem(new GenericButtonConfigItem(section, name, help, label, () => click()));
+
         // Keep the optional API out of methods that run without LethalConfig installed.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void AddControls(string description, ConfigEntry<bool> restartToggle, ConfigEntryBase[] entries)
+        private static void AddControls(string description, ConfigEntry<bool>[] restartToggles, ConfigEntryBase[] entries)
         {
             LethalConfigManager.SetModDescription(description);
             LethalConfigManager.SkipAutoGen();
@@ -54,8 +72,9 @@ namespace CookiesShared
                     }
                 }
             }
-            if (restartToggle != null)
-                LethalConfigManager.AddConfigItem(new BoolCheckBoxConfigItem(restartToggle, true));
+            if (restartToggles != null)
+                foreach (var setting in restartToggles)
+                    LethalConfigManager.AddConfigItem(new BoolCheckBoxConfigItem(setting, true));
             foreach (var entry in entries)
             {
                 if (entry is ConfigEntry<bool> toggle)

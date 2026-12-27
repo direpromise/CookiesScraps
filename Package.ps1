@@ -76,12 +76,12 @@ foreach ($path in $entries.Values) {
 if ((Get-Item -LiteralPath "$source/rotated.png").Length -gt 60KB) { throw "Check lossless compression of the rotated icon atlas." }
 
 # Count embedded art as well as loose files. Review the budget when adding new artwork.
-$art = @($entries.Values | Where-Object { $_ -like '*.png' }) + "$source/hotbar.png"
+$art = @($entries.Values | Where-Object { $_ -like '*.png' }) + "$source/hotbar.png", "$source/rotated.png"
 $pngBytes = ($art | ForEach-Object { (Get-Item -LiteralPath $_).Length } | Measure-Object -Sum).Sum
 # Keep the listing icon independent of the in-game texture budget.
 $iconBytes = (Get-Item -LiteralPath "$source/icon.png").Length
 if ($iconBytes -gt 64KB) { throw "Icon exceeds 64 KiB. Check lossless compression." }
-if (($pngBytes - $iconBytes) -gt 283KB) { throw "Scrap textures exceed 283 KiB. Check lossless compression." }
+if (($pngBytes - $iconBytes) -gt 340KB) { throw "Scrap textures exceed 340 KiB. Check lossless compression." }
 
 foreach ($path in $entries.Values) {
     $file = Get-Item -LiteralPath $path -Force

@@ -83,7 +83,13 @@ namespace CookiesScraps
 
         private static AudioClip clang;
         private static readonly Queue<GoldStatue> Statues = new Queue<GoldStatue>();
-        private sealed class Mark { internal float Until; internal bool Frozen, Finishing; internal int Frame = -1, Source; internal Vector3? Swing; }
+        private sealed class Mark
+        {
+            internal float Until, DiedUntil;
+            internal bool Frozen, Finishing, Removed;
+            internal int Frame = -1, Source;
+            internal Vector3? Swing;
+        }
         private static ConditionalWeakTable<Component, Mark> hits = new ConditionalWeakTable<Component, Mark>();
 
         // A host can see both the RPC handler and its local hit sweep.
@@ -101,6 +107,12 @@ namespace CookiesScraps
         internal static void OnKillingHit(EnemyAI enemy, Vector3? contact)
         {
             if (enemy && CookiesScrapsBase.NormalHost) Freeze(enemy, null, contact);
+        }
+
+        internal static void ConfirmRemoval(EnemyAI enemy)
+        {
+            if (!ReferenceEquals(enemy, null) && hits.TryGetValue(enemy, out var mark))
+                mark.Removed = true;
         }
 
         private static void MarkHit(Component victim, int source, bool melee)
@@ -137,31 +149,133 @@ namespace CookiesScraps
         }
 
         // Also handle normal lethal hits with the host bonus off or on a vanilla host.
-        private static void LocalHit(EnemyAI __instance, PlayerControllerB __2, int __4)
-            => MarkHit(__instance, __2 ? (int)__2.playerClientId : -1, __4 == 1);
+        // v81 delivers the shooter's enemy hit before the shot RPC, and
+        // sometimes even delivers the kill before the hit. Require all three
+        // events for a remote blast, in either order. A nearby death alone
+        // must never create loot. The local shooter already knows the gun.
+        private struct Pending
+        {
+            internal EnemyAI Enemy;
+            internal ShotgunItem Gun;
+            internal int Source;
+            internal float Until;
+        }
+        private static readonly List<Pending> pending = new List<Pending>();
+        private static ShotgunItem localGun;
+        private static int localFrame = -1;
 
-        private static void RemoteHit(EnemyAI __instance, int __1, int __3)
-            => MarkHit(__instance, __1, __3 == 1);
+        internal static void Shot(ShotgunItem gun, Vector3 origin, Vector3 direction, bool golden)
+        {
+            float now = Time.realtimeSinceStartup;
+            if (gun.IsOwner)
+            {
+                localFrame = Time.frameCount;
+                localGun = golden ? gun : null;
+            }
+            for (int i = pending.Count - 1; i >= 0; i--)
+            {
+                var hit = pending[i];
+                if (hit.Gun != gun && hit.Enemy && hit.Until > now) continue;
+                pending.RemoveAt(i);
+                if (golden && hit.Gun == gun && hit.Enemy && hit.Until > now)
+                    MarkBlast(hit.Enemy, hit.Source);
+            }
+            // Shotgun victims take damage locally, then the vanilla player
+            // death message supplies the cause. Keep crew recoverable.
+            var round = StartOfRound.Instance;
+            var p = ClientRuntime.Local;
+            if (!round || !p || p == gun.playerHeldBy || !p.playerCollider || (!golden && !Recent(p))) return;
+            {
+                var point = p.playerCollider.ClosestPoint(origin);
+                var diff = point - origin;
+                if (diff.sqrMagnitude > 900f || Vector3.Angle(direction, diff) >= 30f ||
+                    Physics.Linecast(origin, point, round.collidersAndRoomMaskAndDefault, QueryTriggerInteraction.Ignore)) return;
+                if (!golden)
+                {
+                    if (hits.TryGetValue(p, out var old) && old.Source == -2) old.Until = 0;
+                    return;
+                }
+                var mark = hits.GetOrCreateValue(p);
+                mark.Source = -2;
+                mark.Until = now + .8f;
+            }
+        }
+
+        private static void MarkBlast(EnemyAI enemy, int source)
+        {
+            var mark = hits.GetOrCreateValue(enemy);
+            if (mark.Frozen) return;
+            mark.Source = source;
+            mark.Frame = Time.frameCount;
+            mark.Until = Time.realtimeSinceStartup + .8f;
+            // Drop at the victim, never at the muzzle or a prior melee point.
+            mark.Swing = null;
+            if (enemy.isEnemyDead && mark.DiedUntil > Time.realtimeSinceStartup)
+                Freeze(enemy);
+        }
+
+        private static void EnemyHit(EnemyAI enemy, int force, int source, int id, bool remote)
+        {
+            if (!enemy) return;
+            var round = StartOfRound.Instance;
+            var players = round ? round.allPlayerScripts : null;
+            var p = players != null && (uint)source < (uint)players.Length ? players[source] : null;
+            if (remote && p && p == round.localPlayerController) return; // local RPC echo
+            // Any intervening strike supersedes the earlier attribution.
+            for (int i = pending.Count - 1; i >= 0; i--)
+                if (!pending[i].Enemy || pending[i].Enemy == enemy || pending[i].Until <= Time.realtimeSinceStartup)
+                    pending.RemoveAt(i);
+            if (id == -1 && (force == 2 || force == 3 || force == 5) && p &&
+                p.currentlyHeldObjectServer is ShotgunItem gun && gun && gun.playerHeldBy == p &&
+                gun.isHeld && !gun.isPocketed && GoldenShotgun.IsGold(gun))
+            {
+                if (!remote && localGun == gun && localFrame == Time.frameCount)
+                {
+                    MarkBlast(enemy, source);
+                    return;
+                }
+                if (remote)
+                {
+                    pending.Add(new Pending { Gun = gun, Enemy = enemy, Source = source,
+                        Until = Time.realtimeSinceStartup + .65f });
+                }
+            }
+            MarkHit(enemy, source, id == 1);
+        }
+
+        private static void LocalHit(EnemyAI __instance, int __0, PlayerControllerB __2, int __4)
+        {
+            if (__2 && __2 != ClientRuntime.Local) return;
+            EnemyHit(__instance, __0, __2 ? (int)__2.playerClientId : -1, __4, false);
+        }
+
+        private static void RemoteHit(EnemyAI __instance, int __0, int __1, int __3)
+            => EnemyHit(__instance, __0, __1, __3, true);
 
         private static void NormalKill(EnemyAI __instance)
         {
-            if (__instance && !__instance.isEnemyDead && Recent(__instance)) Freeze(__instance);
+            if (!__instance || __instance.isEnemyDead) return;
+            if (Recent(__instance)) Freeze(__instance);
+            else hits.GetOrCreateValue(__instance).DiedUntil = Time.realtimeSinceStartup + .55f;
         }
 
         private static void ImmediateKill(EnemyAI __instance)
         {
-            if (__instance && __instance.enemyType && __instance.enemyType.canDie &&
-                !__instance.isEnemyDead && Recent(__instance)) Freeze(__instance);
+            if (__instance && __instance.enemyType && __instance.enemyType.canDie)
+                NormalKill(__instance);
         }
 
         private static void PlayerHit(PlayerControllerB __instance, int __2)
-            => MarkHit(__instance, __2, true);
+        {
+            if (__instance && __instance == ClientRuntime.Local) MarkHit(__instance, __2, true);
+        }
 
         // The ragdoll starts in its bind pose. Sample the live suit before
         // its next animation update and only hide the newly spawned corpse.
         private static void PlayerDeath(int __2, PlayerControllerB __3)
         {
-            if (__2 == 1 && __3 && __3.deadBody && Recent(__3))
+            if (ClientRuntime.Owns(__3) && __3.isPlayerDead && __3.deadBody && Recent(__3) && hits.TryGetValue(__3, out var mark) &&
+                (mark.Source == -2 ? __2 == (int)CauseOfDeath.Gunshots : __2 == (int)CauseOfDeath.Bludgeoning))
                 Freeze(__3.deadBody, __3);
         }
 
@@ -216,56 +330,111 @@ namespace CookiesScraps
             return match;
         }
 
+        // Snapshot the pre-death pose without hiding the real model. A vanilla
+        // death callback may be ignored, cancelled or delivered twice.
         private static void Freeze(Component subject, PlayerControllerB suit = null, Vector3? contact = null)
         {
-            if (!subject || !StartOfRound.Instance) return;
+            var round = StartOfRound.Instance;
+            if (!subject || !round || !round.isActiveAndEnabled) return;
+            var mark = hits.GetOrCreateValue(subject);
+            if (mark.Frozen) return;
+            bool visual = CookiesScrapsBase.Statues.Value;
+            float volume = CookiesScrapsBase.Impact.Value;
+            var enemy = subject as EnemyAI;
+            bool canPose = enemy && enemy.enemyType && enemy.enemyType.enemyPrefab && !round.isChallengeFile;
+            bool reward = canPose && enemy.IsServer && CookiesScrapsBase.SellStatues.Value && CookiesScrapsBase.NormalHost;
+            if (!visual && !reward && volume <= 0) return;
+            mark.Frozen = true;
+            GoldStatue statue = null;
             try
             {
-                var mark = hits.GetOrCreateValue(subject);
-                if (mark.Frozen) return;
-                mark.Frozen = true;
-                bool visual = CookiesScrapsBase.Statues.Value;
-                float volume = CookiesScrapsBase.Impact.Value;
-                var enemy = subject as EnemyAI;
-                bool reward = enemy && enemy.IsServer && enemy.enemyType && enemy.enemyType.enemyPrefab &&
-                    CookiesScrapsBase.SellStatues.Value && CookiesScrapsBase.NormalHost;
-                if (volume > 0) PlayImpact(subject.transform.position, volume);
-                if (!visual && !reward) return;
-                bool guestPose = visual && enemy && !enemy.IsServer && enemy.enemyType && enemy.enemyType.enemyPrefab &&
-                    !StartOfRound.Instance.isChallengeFile;
-                var pose = reward || guestPose ? new TrophyPose(enemy) : null;
-                var statue = new GameObject("Midas " + subject.name).AddComponent<GoldStatue>();
-                try
+                var origin = subject.transform.position;
+                var point = contact ?? mark.Swing;
+                byte[] data = null;
+                if (visual || reward)
                 {
-                    if (!statue.Cast(subject, Gold(), suit, pose, visual)) { Object.Destroy(statue.gameObject); return; }
-                    if (!visual) statue.gameObject.SetActive(false);
-                    if (pose != null)
+                    var pose = reward || (canPose && visual && !enemy.IsServer) ? new TrophyPose(enemy) : null;
+                    statue = new GameObject("Midas " + subject.name).AddComponent<GoldStatue>();
+                    statue.gameObject.SetActive(false);
+                    if (!statue.Cast(subject, Gold(), suit, pose, visual))
                     {
-                        var data = pose.Finish();
-                        if (reward) TrophyService.Schedule(enemy, statue, data, contact ?? mark.Swing);
-                        else statue.ExpectPickup(enemy, data, mark.Swing);
+                        Object.Destroy(statue.gameObject);
+                        statue = null;
                     }
+                    else data = pose?.Finish();
                 }
-                catch { Object.Destroy(statue.gameObject); throw; }
+                round.StartCoroutine(Confirm(round, enemy, mark, statue, data, origin, point, visual, reward, volume));
+            }
+            catch (Exception e)
+            {
+                if (statue) Object.Destroy(statue.gameObject);
+                mark.Frozen = false;
+                Warn(e);
+            }
+        }
+
+        private static readonly HashSet<GoldStatue> Waiting = new HashSet<GoldStatue>();
+        private static int sessionId;
+        private static System.Collections.IEnumerator Confirm(StartOfRound round, EnemyAI enemy, Mark mark,
+            GoldStatue statue, byte[] data, Vector3 origin, Vector3? contact, bool visual, bool reward, float volume)
+        {
+            int session = sessionId;
+            bool crew = ReferenceEquals(enemy, null);
+            if (statue) Waiting.Add(statue);
+            yield return null;
+            if (statue) Waiting.Remove(statue);
+            if (session != sessionId || !round || round != StartOfRound.Instance ||
+                (!crew && !mark.Removed && (!enemy || !enemy.isEnemyDead)))
+            {
+                if (statue) Object.Destroy(statue.gameObject);
+                mark.Frozen = mark.Finishing = false;
+                mark.Until = 0;
+                yield break;
+            }
+            if (volume > 0) PlayImpact(origin, volume);
+            if (!statue) yield break;
+            try
+            {
+                if (visual) statue.Reveal();
+                if (data != null)
+                {
+                    if (reward) TrophyService.Schedule(statue, data, contact ?? (origin + Vector3.up * 1.15f));
+                    else statue.ExpectPickup(enemy, data, contact);
+                }
                 Statues.Enqueue(statue);
                 if (Statues.Count > 32) Retire();
             }
-            catch (Exception e) { Warn(e); }
+            catch (Exception e) { Object.Destroy(statue.gameObject); Warn(e); }
         }
 
         private static void Warn(Exception e)
         {
             if (warned) return;
             warned = true;
-            Debug.LogWarning("[CookiesScraps] Midas effect unavailable. " + e.Message);
+            ClientRuntime.WarnOnce("Midas effect unavailable.", e);
         }
+
+        private static readonly AudioSource[] impactSources = new AudioSource[4];
+        private static int nextImpact;
 
         private static void PlayImpact(Vector3 position, float volume)
         {
             try
             {
                 if (!clang) clang = LoadImpact();
-                if (clang) AudioSource.PlayClipAtPoint(clang, position, volume);
+                if (!clang) return;
+                int at = nextImpact++ & 3;
+                var source = impactSources[at];
+                if (!source)
+                {
+                    source = impactSources[at] = new GameObject("Cookies impact").AddComponent<AudioSource>();
+                    source.playOnAwake = false;
+                    source.spatialBlend = 1f;
+                }
+                source.transform.position = position;
+                source.clip = clang;
+                source.volume = volume;
+                source.Play();
             }
             catch (Exception e)
             {
@@ -304,7 +473,18 @@ namespace CookiesScraps
 
         internal static void Clear()
         {
+            sessionId++;
+            foreach (var staged in Waiting) if (staged) Object.Destroy(staged.gameObject);
+            Waiting.Clear();
+            for (int i = 0; i < impactSources.Length; ++i)
+            {
+                if (impactSources[i]) Object.Destroy(impactSources[i].gameObject);
+                impactSources[i] = null;
+            }
             warned = false;
+            pending.Clear();
+            localGun = null;
+            localFrame = -1;
             while (Statues.Count != 0) Retire();
             hits = new ConditionalWeakTable<Component, Mark>();
         }
@@ -319,277 +499,6 @@ namespace CookiesScraps
             if (shine) Object.Destroy(shine);
             if (foil) Object.Destroy(foil);
             if (clang) Object.Destroy(clang);
-        }
-    }
-
-    internal sealed class GoldStatue : MonoBehaviour
-    {
-        private readonly List<Mesh> baked = new List<Mesh>();
-        private readonly List<Renderer> hidden = new List<Renderer>();
-        private Bounds shape;
-        private int count;
-        internal Rigidbody Body { get; private set; }
-        private Collider hull;
-        private float contactTime = -1f;
-
-        // Only the world hull collides. No Collision parameter or contact array.
-        private void OnCollisionEnter()
-        {
-            if (contactTime < 0) contactTime = Time.time;
-        }
-
-        internal bool Landed => Body && (Body.IsSleeping() ||
-            (contactTime >= 0 && Time.time - contactTime >= .28f &&
-                ((Body.velocity.sqrMagnitude < .09f && Body.angularVelocity.sqrMagnitude < .64f) ||
-                 (Time.time - contactTime >= 1.65f && Mathf.Abs(Body.velocity.y) < .45f))));
-
-        internal void StopFall()
-        {
-            if (hull) hull.enabled = false;
-            if (Body && !Body.isKinematic)
-            {
-                Body.interpolation = RigidbodyInterpolation.None;
-                Body.isKinematic = true;
-            }
-        }
-
-        private float castTime;
-        private Vector3 contactPoint;
-        private EnemyAI subject;
-        internal byte[] LocalPose { get; private set; }
-
-        internal void ExpectPickup(EnemyAI enemy, byte[] data, Vector3? contact)
-        {
-            subject = enemy;
-            LocalPose = data;
-            castTime = Time.time;
-            contactPoint = contact ?? transform.position;
-        }
-
-        internal bool CanMatch(Vector3 position)
-        {
-            if (LocalPose == null || !Body || Time.time - castTime > 7f ||
-                (subject && subject.IsSpawned && !subject.isEnemyDead)) return false;
-            var offset = position - contactPoint;
-            if (Mathf.Abs(offset.y) > 4f) return false;
-            offset.y = 0;
-            var center = Body.worldCenterOfMass - position;
-            center.y = 0;
-            return offset.sqrMagnitude <= 2.25f || center.sqrMagnitude <= 1.44f;
-        }
-
-        internal byte[] TakePose()
-        {
-            var data = LocalPose;
-            LocalPose = null;
-            return data;
-        }
-
-        internal Bounds Shape => shape;
-        internal Vector3 Pivot { get; private set; }
-
-        internal Mesh Bake(SkinnedMeshRenderer skin)
-        {
-            var mesh = new Mesh { name = "Midas pose" };
-            baked.Add(mesh);
-            skin.BakeMesh(mesh, false);
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        internal void Condense()
-        {
-            // Keep the hidden corpse hidden until the normal round cleanup.
-            gameObject.SetActive(false);
-            foreach (var m in baked) if (m) Destroy(m);
-            baked.Clear();
-        }
-
-        internal bool Cast(Component victim, Material gold, PlayerControllerB suit, TrophyPose pose, bool visual)
-        {
-            bool useSuit = suit && suit.thisPlayerModel && suit.thisPlayerModel.transform.parent;
-            var sourceRoot = useSuit ? suit.thisPlayerModel.transform.parent : victim.transform;
-            transform.position = useSuit ? suit.transform.position : victim.transform.position;
-            if (useSuit)
-                foreach (var r in victim.GetComponentsInChildren<Renderer>(true))
-                    if (r && !r.forceRenderingOff && (r is SkinnedMeshRenderer || r is MeshRenderer)) hidden.Add(r);
-            var lower = new HashSet<Renderer>();
-            foreach (var group in sourceRoot.GetComponentsInChildren<LODGroup>(true))
-            {
-                if (!group) continue;
-                var levels = group.GetLODs();
-                for (int i = 1; i < levels.Length; i++)
-                    foreach (var r in levels[i].renderers) if (r) lower.Add(r);
-                if (levels.Length > 0)
-                    foreach (var r in levels[0].renderers) if (r) lower.Remove(r);
-            }
-            foreach (var r in sourceRoot.GetComponentsInChildren<Renderer>(true))
-            {
-                if (!r) continue;
-                if (useSuit && (r == suit.thisPlayerModelArms || r == suit.thisPlayerModelLOD1 ||
-                    r == suit.thisPlayerModelLOD2 || r.name.StartsWith("Quad_FixFogRendering", StringComparison.Ordinal) ||
-                    (suit.gameplayCamera && r.transform.IsChildOf(suit.gameplayCamera.transform)))) continue;
-                // Exclude scanner boxes and map indicators, even on hidden enemies.
-                if (!r || r.gameObject.layer == 22 || r.gameObject.layer == 14 ||
-                    r.name.StartsWith("ScanNode", StringComparison.Ordinal)) continue;
-                var prop = r.GetComponentInParent<GrabbableObject>();
-                if (prop && !(victim is CaveDwellerAI) && (useSuit || !(victim is DeadBodyInfo))) continue;
-                if (!(r is MeshRenderer) && !(r is SkinnedMeshRenderer)) continue;
-                if (!useSuit && !r.forceRenderingOff) hidden.Add(r);
-                // The owner hides first-person clothing decals and moves camera
-                // helpers out of the ship on death. Neither changes the suit.
-                bool decal = useSuit && (r.name == "LevelSticker" || r.name == "BetaBadge");
-                if (lower.Contains(r) || !r.gameObject.activeInHierarchy ||
-                    (!decal && !(r is SkinnedMeshRenderer) && !(victim is DressGirlAI) &&
-                        (!r.enabled || r.shadowCastingMode == ShadowCastingMode.ShadowsOnly))) continue;
-                Mesh mesh;
-                if (r is SkinnedMeshRenderer skin)
-                {
-                    if (!skin.sharedMesh) continue;
-                    mesh = Bake(skin);
-                }
-                else
-                {
-                    if (!r.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh) continue;
-                    mesh = filter.sharedMesh;
-                }
-                if (mesh.vertexCount == 0 || mesh.subMeshCount == 0) continue;
-                pose?.Record(r);
-                AddPart(mesh, r.transform, gold, r is SkinnedMeshRenderer);
-            }
-            if (count == 0 && (victim is RedLocustBees || victim is ButlerBeesEnemyAI || victim is DocileLocustBeesAI))
-                CastSwarm(((EnemyAI)victim).NetworkObjectId, victim is DocileLocustBeesAI, gold);
-            if (count == 0) return false;
-            if (!visual) { hidden.Clear(); return true; }
-            foreach (var r in hidden) if (r) r.forceRenderingOff = true;
-            var size = shape.size;
-            // Only this root simulates physics. The captured pose has no bones,
-            // scripts, damage colliders, network components or pickup behaviour.
-            int layer = LayerMask.NameToLayer("Ragdoll");
-            if (layer < 0) layer = 2;
-            gameObject.layer = layer;
-            var center = Pivot = transform.InverseTransformPoint(shape.center);
-            if (size.y > 1.25f * Mathf.Max(size.x, size.z))
-            {
-                // A broad flat box can balance on its base. Give upright figures
-                // a rounded foot so a small impulse tips them like a rigid statue.
-                var upright = gameObject.AddComponent<CapsuleCollider>();
-                upright.center = center;
-                upright.radius = Mathf.Max(.045f, .45f * Mathf.Min(size.x, size.z));
-                upright.height = Mathf.Max(upright.radius * 2, size.y * .98f);
-                hull = upright;
-            }
-            else
-            {
-                var box = gameObject.AddComponent<BoxCollider>();
-                box.center = center;
-                box.size = Vector3.Max(Vector3.one * .08f, size * .94f);
-                hull = box;
-            }
-            var round = StartOfRound.Instance;
-            if (!round) return false;
-            int world = round.collidersAndRoomMaskAndDefault;
-            hull.excludeLayers = ~world;
-            var body = Body = gameObject.AddComponent<Rigidbody>();
-            body.mass = Mathf.Clamp(size.magnitude * 18, 12, 140);
-            body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
-            body.interpolation = RigidbodyInterpolation.Interpolate;
-            body.angularVelocity = new Vector3(2.5f, .15f, -1.3f);
-            body.velocity = new Vector3(-.24f, .24f, .46f);
-            if (Midas.Shine && CookiesScrapsBase.Glitter.Value > 0)
-                gameObject.AddComponent<CastHighlights>().Begin(center, size);
-            return true;
-        }
-
-
-        // The three swarms are GPU effects. They have no CPU body mesh to bake.
-        // Use one seeded mesh for the entire school of tiny gold insects.
-        internal void CastSwarm(ulong id, bool docile, Material gold)
-        {
-            var rng = new System.Random(unchecked((int)id));
-            var vertices = new List<Vector3>(900);
-            var indices = new List<int>(2700);
-            var scale = docile ? .6f : .82f;
-            for (int i = 0; i < 86; i++)
-            {
-                var v = new Vector3((float)rng.NextDouble() * 2 - 1, (float)rng.NextDouble() * 2 - 1, (float)rng.NextDouble() * 2 - 1);
-                var at = v.normalized * (.05f + scale * (float)Math.Pow(rng.NextDouble(), .48));
-                var r = Quaternion.Euler((float)rng.NextDouble() * 80 - 40, (float)rng.NextDouble() * 360, 0);
-                float size = .023f + (float)rng.NextDouble() * .019f;
-                int j = vertices.Count;
-                foreach (var pt in Insect) vertices.Add(at + r * (pt * size));
-                foreach (int index in Faces) indices.Add(j + index);
-            }
-            var mesh = new Mesh { name = "Gilded swarm" };
-            mesh.SetVertices(vertices);
-            mesh.SetTriangles(indices, 0);
-            mesh.RecalculateNormals();
-            baked.Add(mesh);
-            AddPart(mesh, transform, gold, true);
-        }
-
-        private static readonly Vector3[] Insect = {
-            Vector3.forward * 1.5f, Vector3.back * 1.5f, Vector3.up * .65f,
-            Vector3.right * .7f, Vector3.down * .65f, Vector3.left * .7f,
-            new Vector3(1.9f, 1, -.6f), new Vector3(-1.9f, 1, -.6f)
-        };
-        private static readonly int[] Faces = {
-            0,3,2, 0,4,3, 0,5,4, 0,2,5, 1,2,3, 1,3,4, 1,4,5, 1,5,2,
-            0,6,3, 0,5,7
-        };
-
-        internal void AddPart(Mesh mesh, Transform source, Material gold, bool posed)
-        {
-            var part = new GameObject(source.name);
-            part.transform.SetParent(transform, false);
-            part.transform.SetPositionAndRotation(source.position, source.rotation);
-            // BakeMesh(false) already includes the skeleton's scale.
-            part.transform.localScale = posed ? Vector3.one : source.lossyScale;
-            // Only edit the private bake. Static accessories keep the plain
-            // metal material if Unity has already discarded their mesh data.
-            if (posed || mesh.isReadable)
-            {
-                var normals = mesh.normals;
-                if (normals.Length == mesh.vertexCount)
-                {
-                    if (!posed)
-                    {
-                        mesh = Instantiate(mesh);
-                        baked.Add(mesh);
-                    }
-                    var uv = new Vector2[normals.Length];
-                    var rotation = part.transform.rotation;
-                    var vertices = mesh.vertices;
-                    var middle = mesh.bounds.center;
-                    float slope = .12f / Mathf.Max(.01f, mesh.bounds.size.magnitude);
-                    for (int i = 0; i < normals.Length; ++i)
-                    {
-                        var n = rotation * normals[i].normalized;
-                        var p = rotation * ((vertices[i] - middle) * slope);
-                        uv[i] = new Vector2(.5f + .43f * n.x + .09f * n.z + p.x,
-                                            .5f + .41f * n.y - .12f * n.z + p.y);
-                    }
-                    mesh.uv = uv;
-                    gold = Midas.Polished;
-                }
-            }
-            part.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var renderer = part.AddComponent<MeshRenderer>();
-            if (mesh.subMeshCount == 1) renderer.sharedMaterial = gold;
-            else
-            {
-                var materials = new Material[mesh.subMeshCount];
-                for (int i = 0; i < materials.Length; ++i) materials[i] = gold;
-                renderer.sharedMaterials = materials;
-            }
-            if (count++ == 0) shape = renderer.bounds;
-            else shape.Encapsulate(renderer.bounds);
-        }
-
-        private void OnDestroy()
-        {
-            foreach (var r in hidden) if (r) r.forceRenderingOff = false;
-            foreach (var m in baked) if (m) Destroy(m);
         }
     }
 }

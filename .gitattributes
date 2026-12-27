@@ -9,5 +9,7 @@
 *.png binary
 *.dll binary
 *.ogg binary
+*.wav binary
+*.pcm binary
 giftbundle binary
 *.py text eol=lf

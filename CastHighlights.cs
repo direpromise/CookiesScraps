@@ -81,7 +81,7 @@ namespace CookiesScraps
             var cam = round ? round.activeCamera : null;
             float strength = CookiesScrapsBase.Glitter.Value;
             if (surfaces != null) UpdateFlash(strength > 0 ? Mathf.Clamp01(1f - t * 4f) : 0);
-            if (!cam || !(strength > 0) || (cam.transform.position - transform.position).sqrMagnitude > 625f)
+            if (!cam || !(strength > 0) || (cam.transform.position - transform.position).sqrMagnitude > (CookiesScrapsBase.Performance.Value ? 100f : 625f))
             {
                 draw.enabled = false;
                 return;

@@ -14,6 +14,18 @@ namespace CookiesScraps
         private const int PartLimit = 48;
         private const int BoneLimit = 512;
         private static readonly Dictionary<uint, EnemyType> Types = new Dictionary<uint, EnemyType>();
+        private static readonly Dictionary<EnemyType, Renderer[]> Templates = new Dictionary<EnemyType, Renderer[]>();
+        private static readonly List<Transform> Rig = new List<Transform>();
+        private static GameObject holder;
+        private static SkinnedMeshRenderer scratchSkin;
+        private static bool indexed;
+
+        private static Renderer[] Template(EnemyType type)
+        {
+            if (!Templates.TryGetValue(type, out var parts))
+                Templates[type] = parts = type.enemyPrefab.GetComponentsInChildren<Renderer>(true);
+            return parts;
+        }
         private readonly MemoryStream stream = new MemoryStream();
         private readonly BinaryWriter writer;
         private readonly Renderer[] template;
@@ -29,7 +41,7 @@ namespace CookiesScraps
             Victim = enemy.NetworkObjectId;
             origin = enemy.transform.position;
             var type = enemy.enemyType;
-            template = type.enemyPrefab.GetComponentsInChildren<Renderer>(true);
+            template = Template(type);
             swarm = enemy is RedLocustBees || enemy is ButlerBeesEnemyAI || enemy is DocileLocustBeesAI;
             writer = new BinaryWriter(stream);
             writer.Write(Key(type.name));
@@ -102,13 +114,24 @@ namespace CookiesScraps
         private static EnemyType Find(uint key)
         {
             if (Types.TryGetValue(key, out var t) && t) return t;
+            if (indexed) return null;
+            indexed = true;
             foreach (var type in Resources.FindObjectsOfTypeAll<EnemyType>())
                 if (type && type.enemyPrefab) Types[Key(type.name)] = type;
             Types.TryGetValue(key, out t);
             return t;
         }
 
-        internal static void Clear() => Types.Clear();
+        internal static void Clear()
+        {
+            if (holder) Object.Destroy(holder);
+            holder = null;
+            scratchSkin = null;
+            Rig.Clear();
+            Types.Clear();
+            Templates.Clear();
+            indexed = false;
+        }
 
         internal static string Build(byte[] data, GoldStatue result)
         {
@@ -124,16 +147,22 @@ namespace CookiesScraps
                     result.CastSwarm(victim, source is DocileLocustBeesAI, Midas.Gold());
                 else
                 {
-                    var parts = type.enemyPrefab.GetComponentsInChildren<Renderer>(true);
+                    var parts = Template(type);
                     int totalBones = 0;
-                    var holder = new GameObject("Midas baking rig");
-                    holder.SetActive(false);
+                    if (!holder || !scratchSkin)
+                    {
+                        if (holder) Object.Destroy(holder);
+                        Rig.Clear();
+                        holder = new GameObject("Midas baking rig");
+                        holder.SetActive(false);
+                        scratchSkin = new GameObject("Surface").AddComponent<SkinnedMeshRenderer>();
+                        scratchSkin.transform.SetParent(holder.transform, false);
+                    }
+                    var skin = scratchSkin;
+                    var scratch = skin.gameObject;
+                    var rig = Rig;
                     try
                     {
-                        var scratch = new GameObject("Surface");
-                        scratch.transform.SetParent(holder.transform, false);
-                        var skin = scratch.AddComponent<SkinnedMeshRenderer>();
-                        var rig = new List<Transform>();
                         for (int i = 0; i < n; ++i)
                         {
                             int part = input.ReadUInt16();
@@ -170,7 +199,11 @@ namespace CookiesScraps
                             result.AddPart(mesh, scratch.transform, Midas.Gold(), posed);
                         }
                     }
-                    finally { Object.Destroy(holder); }
+                    finally
+                    {
+                        skin.sharedMesh = null;
+                        skin.bones = Array.Empty<Transform>();
+                    }
                 }
                 if (input.BaseStream.Position != data.Length) throw new InvalidDataException("Invalid trophy size");
                 return type.enemyName;

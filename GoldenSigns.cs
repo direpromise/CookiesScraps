@@ -99,7 +99,7 @@ namespace CookiesScraps
             catch (Exception ex)
             {
                 if (map) UnityEngine.Object.Destroy(map);
-                Debug.LogWarning("[CookiesScraps] Gold map unavailable. " + ex.Message);
+                CookiesShared.ClientRuntime.WarnOnce("Gold map unavailable.", ex);
             }
             finally
             {

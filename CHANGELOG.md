@@ -1,3 +1,18 @@
+# 1.3.16
+
+- Added 1% Golden Flashlights, golden shotgun reload effects, a design gallery and Performance mode.
+- Statues use witnessed kills and the host’s save. Missed drops stay regular gold bars on guests. No custom network messages.
+- Check golden swings on the host and wait for a confirmed kill before making a statue. Keep the original pickup collider and scanner value.
+- Restore local flashlight effects when switching players. Stable mode changes apply next lobby.
+- Keep the selected tracer duration even when the frame clock slows down.
+- Fixed golden statues disappearing from your hand after switching inventory slots.
+
+# 1.3.15
+
+- Added a 1% Golden Shotgun with golden tracers, a matching hotbar icon and the same Midas effect as the golden signs on a killing blow.
+- Bundled the Pack-a-Punch effect for golden shots. It plays over the normal blast on each modded client and has its own volume slider. No extra sound files or host mod required.
+- Shotguns keep their usual damage, ammo and sale value. Tracers start fading immediately and disappear after 4 seconds. You can adjust the duration from 3 to 5 seconds or switch off all trails, including active ones, in LethalConfig.
+
 # 1.3.14
 
 - Golden bodies stay full-size after falling. Grab the body to shrink it into a handheld statue. It stays small on the ship and at the Company counter.

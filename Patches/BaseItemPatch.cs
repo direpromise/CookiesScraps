@@ -19,10 +19,6 @@ namespace CookiesScraps
                 nameof(AfterValue), signature: new[] { typeof(int) });
         }
 
-        internal static void RefreshAll()
-        {
-            foreach (var view in views.Values) if (view) view.Refresh();
-        }
 
         internal static void Clear()
         {
@@ -30,6 +26,8 @@ namespace CookiesScraps
             foreach (var group in CookiesScrapsBase.Groups.Values) group.Active.Clear();
             SignGlitter.ResetView();
             SignStrikes.Reset();
+            GoldenLamp.ResetLights();
+            GoldenShotgun.Clear();
             Midas.Clear();
             TrophyItem.ClearViews();
         }
@@ -48,7 +46,18 @@ namespace CookiesScraps
         [HarmonyAfter(VariantHotbar.RuntimeIconsId)]
         private static void AfterStart(GrabbableObject __instance)
         {
+            try { Attach(__instance); }
+            catch (System.Exception e) { ClientRuntime.WarnOnce("Using original scrap appearance.", e); }
+        }
+
+        private static void Attach(GrabbableObject __instance)
+        {
             if (!__instance || !__instance.itemProperties) return;
+            if (__instance is ShotgunItem gun)
+            {
+                GoldenShotgun.Attach(gun);
+                return;
+            }
             string type = __instance.itemProperties.name;
             if (type == "GoldBar")
             {
@@ -56,13 +65,17 @@ namespace CookiesScraps
                 return;
             }
             if (!CookiesScrapsBase.Groups.TryGetValue(type, out var group) ||
-                group.TotalWeight == 0 || views.ContainsKey(__instance)) return;
+                views.ContainsKey(__instance)) return;
             var skin = __instance.gameObject.AddComponent<ScrapSkin>();
             views.Add(__instance, skin);
             skin.Init(__instance, group);
         }
 
-        private static void AfterValue(GrabbableObject __instance) => Refresh(__instance);
+        private static void AfterValue(GrabbableObject __instance)
+        {
+            try { Refresh(__instance); }
+            catch (System.Exception e) { ClientRuntime.WarnOnce("Skipping scrap refresh.", e); }
+        }
 
         internal static void Refresh(GrabbableObject item)
         {
@@ -173,7 +186,7 @@ namespace CookiesScraps
             lastId = id;
             lastChance = chance;
             lastForced = group.Forced;
-            Skin next = GoldenSigns.Roll(group.Type, value, id) ??
+            Skin next = GoldenLamp.Roll(group.Type, item.NetworkObjectId) ?? GoldenSigns.Roll(group.Type, value, id) ??
                 group.Forced ?? group.Choose(value, id, chance);
             if (next == current)
             {
@@ -186,6 +199,8 @@ namespace CookiesScraps
                 return;
             foreach (var surface in surfaces)
                 surface.Apply(next);
+            if (GoldenLamp.Special(next) && item is FlashlightItem light && !light.TryGetComponent<GoldenLamp>(out _))
+                light.gameObject.AddComponent<GoldenLamp>().Bind(light);
             current = next;
             VariantHotbar.Refresh(item);
             UpdateName(names);
@@ -284,7 +299,8 @@ namespace CookiesScraps
                 var cookie = skin != null && skin.Type == "StopSign" && skin.Map == CookieSignMesh.Art;
                 if ((cookie || modelFilter) && !SetCookieModel(cookie))
                     skin = null;
-                bool gold = GoldenSigns.Special(skin);
+                bool lamp = GoldenLamp.Special(skin);
+                bool gold = lamp || GoldenSigns.Special(skin);
                 if (goldApplied && !gold)
                 {
                     goldApplied = false;
@@ -295,8 +311,8 @@ namespace CookiesScraps
                     applied = null;
                     if (skin == null) return;
                 }
-                if (gold && !skin.Map)
-                    GoldenSigns.Prepare(skin, source);
+                if (lamp) GoldenLamp.Prepare(skin, source);
+                else if (gold && !skin.Map) GoldenSigns.Prepare(skin, source);
                 renderer.GetPropertyBlock(Block, slot);
                 if (skin == null)
                 {
@@ -309,7 +325,12 @@ namespace CookiesScraps
                     renderer.GetPropertyBlock(original, slot);
                 if (Block.isEmpty)
                     renderer.GetPropertyBlock(Block);
-                if (gold)
+                if (lamp)
+                {
+                    goldApplied = true;
+                    GoldenLamp.Polish(Block);
+                }
+                else if (gold)
                 {
                     if (!glitter) glitter = renderer.gameObject.AddComponent<SignGlitter>();
                     goldApplied = true;

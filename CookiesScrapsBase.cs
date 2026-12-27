@@ -16,28 +16,24 @@ namespace CookiesScraps
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.14";
+        internal const string Version = "1.3.16";
 
         private static readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
         internal static ConfigEntry<bool> ShowNames, HostBonus, OneHit;
         internal static ConfigEntry<int> Multiplier;
-        internal static ConfigEntry<bool> Statues, SellStatues;
+        internal static ConfigEntry<bool> Statues, SellStatues, Tracers;
         internal static ConfigEntry<int> StatueValue;
+        internal static ConfigEntry<float> TracerDuration, ShotgunLayerVolume;
+        internal static ConfigEntry<bool> Performance, Dust, ReloadSpark;
+        internal static ConfigEntry<float> ReloadVolume;
         internal static ConfigEntry<float> Impact;
         internal static ConfigEntry<float> Glitter;
         private static ConfigEntry<string> preset;
         private const string Custom = "My chances";
 
         // Cosmetics still work on vanilla hosts and weekly challenge moons.
-        internal static bool NormalHost
-        {
-            get
-            {
-                var round = StartOfRound.Instance;
-                return round && round.IsServer && !round.isChallengeFile;
-            }
-        }
+        internal static bool NormalHost => ClientRuntime.NormalHost;
 
         private void Awake()
         {
@@ -46,12 +42,20 @@ namespace CookiesScraps
                 typeof(CookiesScrapsBase), nameof(Shutdown), signature: Type.EmptyTypes);
             var folder = Config.Bind("General", "FolderName", "scraps",
                 "Directory of JSON files and PNG textures next to the DLL. Restart to reload.");
+            Performance = Config.Bind("Performance", "Performance mode", false,
+                "Reduce distant particles, glitter updates and tiny details on distant miniatures. Keep all rolls and poses.");
+            Dust = Config.Bind("Golden lights", "Beam dust", true,
+                "Tiny warm motes in the beam. Battery, range and brightness stay vanilla.");
+            ReloadSpark = Config.Bind("Golden shotgun", "Reload sparks", true,
+                "A brief gold spark when the shotgun closes.");
+            ReloadVolume = Config.Bind("Golden shotgun", "Reload chime volume", .48f, new ConfigDescription(
+                "Extra metal click when a golden shotgun closes. Zero keeps only the game sound.", new AcceptableValueRange<float>(0,1)));
             var icons = Config.Bind("Appearance", "Variant hotbar icons", true,
-                "Show each sign or flashlight design in the hotbar. Turn off to use the base game or RuntimeIcons sprite.");
+                "Show each shotgun, sign or flashlight design in the hotbar. Turn off to use the base game or RuntimeIcons sprite.");
             var stable = Config.Bind("Appearance", "Stable on vanilla hosts", false,
-                "Use matching designs for signs of the same type and value and flashlights of the same type across moves and reloads. Match this setting with friends, including the host.");
+                "Next lobby. Use matching designs for signs of the same type and value and ordinary flashlights of the same type across moves and reloads. Rare flashlights and shotguns roll per network ID. Match this setting with friends, including the host.");
             ShowNames = Config.Bind("Scanner", "Show sign names", true,
-                "Show the skin name on custom signs. Prices and shared item names stay unchanged.");
+                "Show the skin name on custom signs and golden shotguns. Prices and shared item names stay unchanged.");
             preset = Config.Bind("Appearance", "Skin preset", Custom, new ConfigDescription(
                 "My chances uses your sliders. Other presets temporarily override them without changing the saved values.",
                 new AcceptableValueList<string>(Custom, "All skins", "Originals", "Signs only", "Flashlights only",
@@ -65,22 +69,30 @@ namespace CookiesScraps
                 "Multiple of the original scrap value before the company buying rate. Host only.",
                 new AcceptableValueRange<int>(1, 20)));
             OneHit = Config.Bind("Golden signs", "Host one-hit enemies", true,
-                "While hosting a regular save, golden melee hits kill enemy AI, including normally invulnerable enemies. No extra player damage.");
+                "On regular saves, the host can finish enemies the game allows to die or be removed. Protected enemies and players take normal damage.");
             Statues = Config.Bind("Golden signs", "Midas statues", true,
                 "Show full-size gold victims that shrink into your hand on pickup. Turning this off shows standard gold bars for sellable statues.");
             SellStatues = Config.Bind("Golden signs", "Host sellable statues", true,
-                "While hosting, drop one collectible gold statue per enemy killed with a golden sign. Crew bodies stay recoverable. Excludes challenge files.");
+                "While hosting, drop one collectible gold statue per enemy killed with a golden sign or shotgun. Crew bodies stay recoverable. Excludes challenge files.");
             StatueValue = Config.Bind("Golden signs", "Statue value", 150, new ConfigDescription(
                 "Base price when hosting. Match the host's setting to see the same estimate on fresh statues before the game syncs prices.",
                 new AcceptableValueRange<int>(1, 1000)));
             Impact = Config.Bind("Golden signs", "Midas impact volume", .75f, new ConfigDescription(
-                "Local volume of the gold transformation sound for both golden signs. Set to zero for silence.", new AcceptableValueRange<float>(0f, 1f)));
-            var controls = new List<ConfigEntryBase> { preset, icons, stable, ShowNames, Glitter, HostBonus, Multiplier, OneHit, Statues, Impact, SellStatues, StatueValue };
+                "Local volume of the gold transformation sound for golden signs and shotguns. Set to zero for silence.", new AcceptableValueRange<float>(0f, 1f)));
+            Tracers = Config.Bind("Golden shotgun", "Golden tracers", true,
+                "Show golden pellet trails on your screen. Turn off to clear active trails and hide future ones. Damage and ammo stay vanilla.");
+            TracerDuration = Config.Bind("Golden shotgun", "Tracer duration (seconds)", 4f, new ConfigDescription(
+                "How long each golden pellet trail stays visible, including the fade. Local to your screen.",
+                new AcceptableValueRange<float>(3f, 5f)));
+            ShotgunLayerVolume = Config.Bind("Golden shotgun", "Pack-a-Punch volume", 1.4f, new ConfigDescription(
+                "Local volume of the built-in Pack-a-Punch effect on golden shots. Set to zero to hear only the original shotgun blast.",
+                new AcceptableValueRange<float>(0f, 2f)));
+            var controls = new List<ConfigEntryBase> { preset, icons, stable, ShowNames, Glitter, HostBonus, Multiplier, OneHit, Statues, Impact, SellStatues, StatueValue, Tracers, TracerDuration, ShotgunLayerVolume, Performance, Dust, ReloadSpark, ReloadVolume };
             AddGroup("StopSign", "Stop signs", "StopSignTex", controls);
             AddGroup("YieldSign", "Yield signs", "YieldSignTex", controls);
             AddGroup("Flashlight", "Flashlights", "TinyFlashlightTex", controls);
             AddGroup("ProFlashlight", "Pro-flashlights", "FlashlightTexture", controls);
-            ModMenu.Register(Logger, "Cosmetic sign and flashlight skins. Use matching packs and chances to see the same designs.", controls.ToArray());
+            ModMenu.Register(Logger, "Cosmetic sign, shotgun and flashlight skins. Use matching packs and chances to see the same designs.", controls.ToArray());
 
             try
             {
@@ -93,20 +105,23 @@ namespace CookiesScraps
                     Logger.LogWarning("No usable skins found. Keeping original appearances.");
                     return;
                 }
+                ModMenu.Button(Logger, "Appearance", "Variant preview gallery", "Browse designs without equipping them.", "Open gallery", GoldenLamp.Gallery);
                 ApplyPreset(null, null);
                 preset.SettingChanged += ApplyPreset;
                 VariantMemory.SessionEnded = BaseItemPatch.Clear;
-                VariantMemory.Install(harmony, Logger, stable, BaseItemPatch.RefreshAll);
+                VariantMemory.Install(harmony, Logger, stable);
                 BaseItemPatch.Install(harmony, Logger);
                 try { harmony.PatchAll(typeof(SignSale)); }
                 catch (Exception ex) { Logger.LogWarning("Sale bonus unavailable. " + ex.Message); }
+                GoldenShotgun.Install(harmony, Logger);
+                ShotgunSound.Load(Logger);
                 try { Midas.Install(harmony, Logger); }
                 catch (Exception ex) { Logger.LogWarning("Statue hooks unavailable. " + ex.Message); }
                 try { TrophyService.Install(harmony); }
                 catch (Exception ex) { Logger.LogWarning("Statue pickups unavailable. " + ex.Message); }
                 try { harmony.PatchAll(typeof(SignStrikes)); }
                 catch (Exception ex) { Logger.LogWarning("Golden hits unavailable. " + ex.Message); }
-                VariantHotbar.Install(harmony, Logger, icons, BaseItemPatch.Icon, BaseItemPatch.Model, TrophyItem.Icon);
+                VariantHotbar.Install(harmony, Logger, icons, BaseItemPatch.Icon, BaseItemPatch.Model, GoldenShotgun.Icon);
                 ShowNames.SettingChanged += Refresh;
                 foreach (var group in Groups.Values)
                     group.Chance.SettingChanged += Refresh;
@@ -122,7 +137,7 @@ namespace CookiesScraps
         private void AddGroup(string type, string label, string map, List<ConfigEntryBase> controls)
         {
             var chance = Config.Bind("Custom skin chance", label + " (%)", 50, new ConfigDescription(
-                "Chance of a custom skin for each item. 0 keeps the original. 100 always selects a skin.",
+                "Ordinary skins only. 0 keeps the original and 100 selects a custom skin. Rare gold rolls separately.",
                 new AcceptableValueRange<int>(0, 100)));
             Groups.Add(type, new SkinGroup(type, map, chance));
             controls.Add(chance);
@@ -283,6 +298,8 @@ namespace CookiesScraps
                 group.Active.Clear();
             }
             BaseItemPatch.Clear();
+            GoldenShotgun.Release();
+            GoldenLamp.Release();
             GoldenSigns.Release();
             CookieSignMesh.Release();
             foreach (var texture in textures.Values)

@@ -135,6 +135,58 @@ namespace CookiesShared
             if (map && index >= 0) cells[map] = (type, index);
         }
 
+        internal static CollectionPanel.Entry Preview(string title, string group, Texture map, int template = -1)
+        {
+            var e = new CollectionPanel.Entry { Label = title, Group = group, Map = map };
+            if (map && cells.TryGetValue(map, out var cell)) template = cell.Index;
+            if (template < 0) return e;
+            var sheet = GetAtlas(false);
+            if (!sheet) return e;
+            int cols = sheet.width / Cell, rows = sheet.height / Cell;
+            if (template >= cols * rows) return e;
+            e.Map = sheet;
+            e.Crop = new Rect((template % cols)/(float)cols, (template / cols)/(float)rows, 1f/cols, 1f/rows);
+            return e;
+        }
+
+        private static readonly Dictionary<Texture,Texture2D> pictures = new Dictionary<Texture,Texture2D>();
+        private static readonly Dictionary<string, GameObject> prefabs = new Dictionary<string, GameObject>();
+        private static int indexedFrame = -1;
+        internal static GameObject Prefab(string name)
+        {
+            // Gallery only. Never instantiate a live item or call its gameplay scripts.
+            var round=StartOfRound.Instance;
+            if (prefabs.TryGetValue(name, out var cached) && cached) return cached;
+            if (round && round.allItemsList && round.allItemsList.itemsList != null)
+                foreach (var item in round.allItemsList.itemsList)
+                    if (item && item.name==name && item.spawnPrefab) return prefabs[name] = item.spawnPrefab;
+            if (indexedFrame != Time.frameCount)
+            {
+                indexedFrame = Time.frameCount;
+                foreach (var item in Resources.FindObjectsOfTypeAll<Item>())
+                    if (item && item.spawnPrefab) prefabs[item.name] = item.spawnPrefab;
+            }
+            return prefabs.TryGetValue(name, out var found) && found ? found : null;
+        }
+        internal static CollectionPanel.Entry ModelCard(string title,string group,string type,Texture map,MeshFilter filter)
+        {
+            var entry=Preview(title,group,map);
+            if (!map || !filter || !filter.sharedMesh || entry.Map!=map) return entry;
+            entry.Prepare = card =>
+            {
+                card.Prepare = null;
+                if (!filter || !filter.sharedMesh || !map) return;
+                if (!pictures.TryGetValue(map,out var tex))
+                {
+                    try { tex=IconRenderer.Draw(filter.sharedMesh,map,type,map.name=="Cookies gold foil"); }
+                    catch (Exception e) { Warn(e); }
+                    pictures[map]=tex;
+                }
+                if (tex) card.Map=tex;
+            };
+            return entry;
+        }
+
         private static Texture2D GetAtlas(bool rotated)
         {
             if (rotated ? rotatedAttempted : attempted) return rotated ? rotatedAtlas : atlas;
@@ -336,6 +388,11 @@ namespace CookiesShared
 
         internal static void ClearSession()
         {
+            CollectionPanel.Dismiss();
+            prefabs.Clear();
+            indexedFrame = -1;
+            foreach (var tex in pictures.Values) if (tex) UnityEngine.Object.Destroy(tex);
+            pictures.Clear();
             warned = false;
             foreach (var sprite in owned)
             {

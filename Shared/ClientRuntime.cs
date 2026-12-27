@@ -12,6 +12,12 @@ namespace CookiesShared
         internal static bool Playing(PlayerControllerB player) =>
             player && player.isPlayerControlled && !player.isPlayerDead && !player.spectatedPlayerScript;
 
+        internal static bool Owns(PlayerControllerB player)
+        {
+            var round = StartOfRound.Instance;
+            return player && round && player == round.localPlayerController && player.IsOwner;
+        }
+
         internal static PlayerControllerB Local
         {
             get
@@ -21,6 +27,32 @@ namespace CookiesShared
                 return Playing(player) && player.IsOwner ? player : null;
             }
         }
+
+        // World sounds and the config menu remain available when gameplay input is blocked.
+        internal static bool InGameplay(PlayerControllerB player) =>
+            Owns(player) && Playing(player) && !player.isTypingChat && !player.inTerminalMenu &&
+            (!player.quickMenuManager || !player.quickMenuManager.isMenuOpen);
+
+        internal static bool NormalHost
+        {
+            get
+            {
+                var round = StartOfRound.Instance;
+                var net = Unity.Netcode.NetworkManager.Singleton;
+                return round && round.IsServer && !round.isChallengeFile &&
+                    net && net.IsListening && net.IsHost && !net.ShutdownInProgress;
+            }
+        }
+
+        private static ManualLogSource logger;
+        private static readonly System.Collections.Generic.HashSet<string> warnings =
+            new System.Collections.Generic.HashSet<string>();
+        internal static void WarnOnce(string feature, Exception error = null)
+        {
+            if (warnings.Add(feature))
+                logger?.LogWarning(error == null ? feature : feature + " " + error.Message);
+        }
+        internal static void ResetWarnings() => warnings.Clear();
 
         internal static string FileName(string value, string fallback)
         {
@@ -36,6 +68,7 @@ namespace CookiesShared
         internal static bool Hook(Harmony harmony, ManualLogSource log, Type target, string name,
             Type handler, string method, bool prefix = false, Type[] signature = null)
         {
+            logger = log;
             try
             {
                 const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic |

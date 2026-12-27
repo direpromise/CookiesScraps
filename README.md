@@ -19,21 +19,40 @@ Have an idea for a sign or flashlight? Come show me in our Discord server!
 - It's client-side! You can join anybody, even if they don't have any mods installed.
 - Ordinary signs & flashlights work just like before. Sadly, you still can't eat the Cookie Sign. 😔
 
+## 🔦 IS YOUR FLASHLIGHT GOLD TOO??
+
+Both flashlight types get a **1% chance** to turn gold! Look for the warm beam and tiny flecks of gold. Same brightness, range & battery life. Turn off **Beam dust** under **Golden lights** if you like.
+
+Open **LethalConfig → CookiesScraps → Appearance → Open gallery** to see every design. **Performance mode** cuts down on distant sparkles, beam particles and tiny details on faraway statues.
+
 ## ✨ IS THAT A GOLDEN SIGN??
 
 Every Stop Sign and Yield Sign gets a **1% chance** to turn gold, even with a preset picked! Watch the edges sparkle and check your hotbar. ✨
 
-Hosting a regular save with CookiesScraps? Golden signs sell for **5×** their usual value before the Company buying rate. One hit with either golden sign takes out enemy AI, even enemies that normally ignore damage. No extra damage to players. Everyone swings the same way, even friends without the mod! The host checks each golden hit.
+Hosting a regular save with CookiesScraps? Golden signs sell for **5×** their usual value before the Company buying rate. The host checks each swing, including swings from friends without the mod. One hit takes out enemies the game can safely kill or remove. Protected enemies and crewmates take normal damage.
+
+## 💥 THE NUTCRACKER HAS A GOLDEN SHOTGUN??
+
+Each shotgun has a **1% chance** to turn gold! Check your hotbar, then fire a shell and watch the gold tracers fly. ✨
+
+Same damage, same two shells, same selling price. You still have to land the killing blow to get a statue!
+
+- Friends with this version see the same golden shotgun, even when you pass it around. Vanilla players see a regular shotgun.
+- Shotguns roll by network ID because Nutcracker shotguns all have the same price. Reloading a save can give a gun a new ID.
+- Golden shots come with a **Pack-a-Punch** effect layered over the regular shotgun blast! 💥 Friends with CookiesScraps hear it on the same shot, even on a vanilla host. Set **Pack-a-Punch volume** to zero in LethalConfig to mute just the effect.
+- Even the shells in the gun turn gold! Closing the barrel adds a metallic click & a few sparks. Adjust **Reload chime volume** or turn off **Reload sparks** under **Golden shotgun**.
+- The streaks start fading right away and disappear after **4 seconds**. Under **LethalConfig → CookiesScraps → Golden shotgun**, set the duration to **3–5 seconds** or uncheck **Golden tracers** to hide them completely on your screen. The Midas settings under **Golden signs** apply to the shotgun too.
 
 ## 🗿 THE MIDAS TOUCH
 
 BONK! 🔔 Land a killing blow and watch them turn to shiny gold! The statue falls over in the exact pose you hit them in. 🏆
 
-- Both golden signs play the Golden Frying Pan transformation sound from Valve's Team Fortress 2! 🍳 Friends with CookiesScraps hear it on the same kill. Each player controls their own volume.
+- Golden signs and golden shotguns play the Golden Frying Pan transformation sound from Valve's Team Fortress 2! 🍳 Friends with CookiesScraps hear it on the same kill. Each player controls their own volume.
 - No extra damage to crewmates. The one-hit bonus is for enemies only.
 - Hosting with CookiesScraps? The golden body stays full-size where it falls. Pick it up and watch it shrink into your hand! It stays small when you put it down. Your hotbar shows the statue too. 🏆
 - Keep it on your ship or sell it at the Company for **$150** before the buying rate. One statue per enemy. Your crewmates still need a proper rescue! 🫡
-- The host saves the pose. Friends with CookiesScraps who see the kill can match the nearby pickup to their own statue. Vanilla players and anyone who missed the kill see a regular gold bar. Match the host's **Statue value** for the same scanner estimate on new drops. Vanilla scanners can show **$0** on a fresh drop. The Company still pays the host’s price at the current buying rate.
+- Saw the kill? Your mod matches the statue to the nearby drop. Missed it or joined late? You'll see a regular gold bar. Either way you can grab it & sell it!
+- The scanner can show **$0** on a new drop if you aren't hosting. The Company still pays the host’s price at the current buying rate.
 - Under **LethalConfig → CookiesScraps → Golden signs**, turn off **Host sellable statues** to keep the big statues for the round, or change **Statue value** for future drops. No statue drops in challenge saves or on vanilla hosts.
 - The bees and locusts get their own little golden swarm. 🐝
 - Want some peace and quiet? Turn down **Midas impact volume** in **LethalConfig → CookiesScraps → Golden signs**. **Midas statues** toggles the visuals separately.
@@ -42,7 +61,7 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 ---
 
-# 👇 Currently added 👇 [1.3.14]
+# 👇 Currently added 👇 [1.3.16]
 
 ## 🛑 Stop Signs
 
@@ -56,13 +75,19 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 - Yeet Sign 💨
 - Golden Yield Sign ✨
 
+## 💥 Shotguns
+
+- Golden Shotgun ✨
+
 ## 🔦 Flashlights
 
+- Golden Flashlight ✨
 - BeamLight 💡
 - Sunset 🌅
 
 ## 🔋 Pro-Flashlights
 
+- Golden Pro-flashlight ✨
 - BeamLight Pro 💡
 - Sunset Pro 🌅
 
@@ -70,7 +95,7 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 Open **LethalConfig → CookiesScraps → Appearance** and try **Cookie and Sunset**! You'll get the Cookie Sign, Yeet Sign and both Sunset flashlights. Pick **Kirby and BeamLight** for the other four.
 
-**My chances** starts at **50%** per item type. Set a slider to **100%** to always get a custom skin or **0%** to keep the original. You can also pick **All skins**, **Signs only**, **Flashlights only** or **Originals**. Switch back to **My chances** whenever you want your sliders back!
+Golden variants get their own roll in every preset. **My chances** starts at **50%** per item type. Set a slider to **100%** to always get a custom skin or **0%** for original designs on ordinary items. You can also pick **All skins**, **Signs only**, **Flashlights only** or **Originals**. Switch back to **My chances** whenever you want your sliders back!
 
 Apply a preset while you're on the ship and watch the signs, flashlights & hotbar icons change. You can toggle the icons and sign names separately.
 
@@ -78,7 +103,7 @@ Apply a preset while you're on the ship and watch the signs, flashlights & hotba
 
 Match your version, skins, chances, preset and stability setting with friends. Moving items keeps their designs. A reload can assign new IDs.
 
-Want the same design after a reload? Turn on **Stable on vanilla hosts** together. It works on modded hosts too! Signs of the same type and price will match, and so will flashlights of the same type. It's off by default for more variety!
+Want the same design after a reload? Turn on **Stable on vanilla hosts** together before joining. Changes take effect next lobby. It works on modded hosts too! Signs of the same type and price will match, and so will ordinary flashlights of the same type. Golden lights & shotguns always roll by network ID, so they can change on reload. It's off by default for more variety!
 
 # 📦 How to install
 

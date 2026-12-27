@@ -113,12 +113,12 @@ namespace CookiesScraps
 
         private bool InView(Camera camera)
         {
-            if (!camera || !target || !target.enabled || !target.gameObject.activeInHierarchy)
+            if (!camera || !target || target.forceRenderingOff || !target.enabled || !target.gameObject.activeInHierarchy)
                 return false;
             Bounds bounds = target.bounds;
             Transform view = camera.transform;
             Vector3 position = view.position;
-            if ((bounds.center - position).sqrMagnitude > 400f)
+            if ((bounds.center - position).sqrMagnitude > (CookiesScrapsBase.Performance.Value ? 81f : 400f))
                 return false;
 
             // One non-allocating frustum calculation shared by all golden signs in this view.
@@ -136,8 +136,14 @@ namespace CookiesScraps
             return GeometryUtility.TestPlanesAABB(Frustum, bounds);
         }
 
+        private double nextGlint;
         private void LateUpdate()
         {
+            if (CookiesScrapsBase.Performance.Value)
+            {
+                if (Time.unscaledTimeAsDouble < nextGlint) return;
+                nextGlint = Time.unscaledTimeAsDouble + .05;
+            }
             float intensity = CookiesScrapsBase.Glitter.Value;
             var round = StartOfRound.Instance;
             Camera camera = round ? round.activeCamera : null;
@@ -156,48 +162,8 @@ namespace CookiesScraps
             var network = Unity.Netcode.NetworkManager.Singleton;
             double now = network && network.IsListening ? network.ServerTime.Time : Time.timeAsDouble;
             if (Anchors == Yield) now += .7;
-            Transform meshTransform = target.transform, view = camera.transform;
-            Vector3 right = meshTransform.InverseTransformVector(view.right);
-            Vector3 up = meshTransform.InverseTransformVector(view.up);
-
-            // All billboards share the same normal. Avoid rebuilding mesh topology.
-            Vector3 normal = Vector3.Cross(up, right).normalized;
-            if (lastNormal != normal)
-            {
-                lastNormal = normal;
-                for (int i = 0; i < normals.Length; i++)
-                    normals[i] = normal;
-                stars.normals = normals;
-            }
-            for (int i = 0; i < Anchors.Length; i++)
-            {
-                float phase = (float)((now * (2.7 + i * .13) + i * 2.4) % (Mathf.PI * 2));
-                float pulse = Mathf.Sin(phase);
-                int start = i * 9;
-                Vector3 center = vertices[start];
-                if (pulse <= 0)
-                {
-                    for (int k = 1; k <= 8; k++)
-                        vertices[start + k] = center;
-                    continue;
-                }
-                float size = (.023f + .008f * (i % 3)) * intensity * pulse * pulse;
-                float angle = .25f * Mathf.Cos(phase);
-                float sin = Mathf.Sin(angle) * size, cos = Mathf.Cos(angle) * size;
-                Vector3 top = .8f * sin * right + cos * up;
-                Vector3 side = .8f * cos * right - sin * up;
-                const float diagonal = .13435029f; // .19 / sqrt(2)
-                Vector3 a = diagonal * (top + side), b = diagonal * (side - top);
-                vertices[start + 1] = center + top;
-                vertices[start + 2] = center + a;
-                vertices[start + 3] = center + side;
-                vertices[start + 4] = center + b;
-                vertices[start + 5] = center - top;
-                vertices[start + 6] = center - a;
-                vertices[start + 7] = center - side;
-                vertices[start + 8] = center - b;
-            }
-            stars.SetVertices(vertices, 0, vertices.Length, MeshUpdateFlags.DontRecalculateBounds);
+            CookiesShared.GlintGeometry.Update(target, camera, stars, vertices, normals,
+                ref lastNormal, now, intensity);
         }
 
         private void OnDisable()

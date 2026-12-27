@@ -35,26 +35,20 @@ namespace CookiesScraps
         {
             if (warned) return;
             warned = true;
-            Debug.LogWarning("[CookiesScraps] Gold statue. " + ex.Message);
+            ClientRuntime.WarnOnce("Gold statue unavailable.", ex);
         }
 
-        internal static void Schedule(EnemyAI enemy, GoldStatue statue, byte[] pose, Vector3? contact)
+        internal static void Schedule(GoldStatue statue, byte[] pose, Vector3 origin)
         {
             var round = StartOfRound.Instance;
-            if (!installed || !round || !enemy || !statue || pose == null) return;
-            var origin = contact ?? (enemy.transform.position + Vector3.up * 1.15f);
-            round.StartCoroutine(Drop(round, enemy, origin, statue, pose, CookiesScrapsBase.StatueValue.Value));
+            if (!installed || !round || !CookiesScrapsBase.NormalHost || !statue || pose == null) return;
+            round.StartCoroutine(Drop(round, origin, statue, pose, CookiesScrapsBase.StatueValue.Value));
         }
 
-        private static IEnumerator Drop(StartOfRound round, EnemyAI enemy, Vector3 origin, GoldStatue statue, byte[] data, int value)
+        private static IEnumerator Drop(StartOfRound round, Vector3 origin, GoldStatue statue, byte[] data, int value)
         {
-            // The pose was sampled before the death handler. Never pay for a failed kill.
+            // Scheduled only once, after the server confirms death.
             yield return null;
-            if (enemy && enemy.IsSpawned && !enemy.isEnemyDead)
-            {
-                if (statue) Object.Destroy(statue.gameObject);
-                yield break;
-            }
             // Wait for contact and a short settling period. A lost or
             // out-of-bounds body must never stall a pickup indefinitely.
             float deadline = Time.time + 5f;
@@ -81,7 +75,9 @@ namespace CookiesScraps
                     {
                         var at = body.worldCenterOfMass;
                         at.y = pos.y;
-                        if ((at - pos).sqrMagnitude < 6.25f &&
+                        // Peers observe the same strike, but rigid bodies can fall
+                        // in different directions. Stay inside the matching radius.
+                        if ((at - pos).sqrMagnitude < 1.21f &&
                             Physics.Raycast(at, Vector3.down, out var near, 16, mask, QueryTriggerInteraction.Ignore) &&
                             (!grounded || Mathf.Abs(near.point.y - hit.point.y) < .55f) &&
                             !Physics.Linecast(pos, at, mask, QueryTriggerInteraction.Ignore))
@@ -114,7 +110,7 @@ namespace CookiesScraps
 
         private static bool Bar(GrabbableObject item) => item && item.itemProperties && item.itemProperties.name == "GoldBar";
 
-        private static void Attach(GrabbableObject item, byte[] data, GoldStatue cast)
+        internal static void Attach(GrabbableObject item, byte[] data, GoldStatue cast)
         {
             if (!Bar(item) || data == null || data.Length < 13 || item.TryGetComponent<TrophyItem>(out _)) return;
             var trophy = item.gameObject.AddComponent<TrophyItem>();
@@ -128,21 +124,14 @@ namespace CookiesScraps
             catch (Exception ex) { Warn(ex); }
         }
 
-        // A client only changes the appearance of an existing vanilla pickup.
-        // Never change a positive price, ownership, transform or spawn state.
+        // Guests can decorate a witnessed drop. The game's price and pickup stay authoritative.
         internal static void ObserveBar(GrabbableObject item)
         {
             var round = StartOfRound.Instance;
-            if (!installed || !item || !item.IsSpawned || item.IsServer || !round || round.inShipPhase ||
-                round.isChallengeFile || item.isHeld || item.isPocketed || !CookiesScrapsBase.Statues.Value) return;
-            var cast = Midas.FindDrop(item.transform.position);
-            if (!cast) return;
-            Attach(item, cast.TakePose(), cast);
-            // Vanilla spawns a fresh bar with zero value on guests. Use the
-            // local setting only until a positive value arrives from the game.
-            // Never run level-wide scrap synchronization for one new pickup.
-            if (item && !item.IsServer && item.scrapValue == 0)
-                item.SetScrapValue(CookiesScrapsBase.StatueValue.Value);
+            if (!installed || !item || !item.IsSpawned || item.IsServer || !round || round.isChallengeFile ||
+                !CookiesScrapsBase.Statues.Value || item.TryGetComponent<TrophyItem>(out _)) return;
+            var cast = round.inShipPhase || item.isHeld || item.isPocketed ? null : Midas.FindDrop(item.transform.position);
+            if (cast) Attach(item, cast.TakePose(), cast);
         }
 
         [HarmonyTranspiler, HarmonyPatch(typeof(GameNetworkManager), "SaveItemsInShip")]
@@ -161,12 +150,21 @@ namespace CookiesScraps
             var body = new List<CodeInstruction>(instructions);
             int at = body.FindIndex(op => op.Calls(getter));
             bool saving = callback == nameof(CaptureTrophy);
-            bool supported = at >= 0 && body.FindLastIndex(op => op.Calls(getter)) == at;
+            // Confirm both the producer and consumer. A unique getter alone
+            // doesn't guarantee the object on the stack is a grabbable item.
+            bool supported = at > 0 && at + 2 < body.Count &&
+                body.FindLastIndex(op => op.Calls(getter)) == at &&
+                (saving
+                    ? body[at-1].opcode == OpCodes.Ldelem_Ref &&
+                      body[at+1].Calls(AccessTools.PropertyGetter(typeof(Transform), "position")) &&
+                      body[at+2].Calls(AccessTools.Method(typeof(List<Vector3>), "Add"))
+                    : body[at-1].IsLdloc() && body[at+1].opcode == OpCodes.Ldc_I4_0 &&
+                      body[at+2].Calls(AccessTools.Method(typeof(NetworkObject), "Spawn", new[] { typeof(bool) })));
             if (saving) saveHook = supported;
             else loadHook = supported;
             if (!supported)
             {
-                Debug.LogWarning("Skipping an incompatible ship hook: " + callback);
+                ClientRuntime.WarnOnce("Skipping incompatible trophy save hook " + callback);
                 return body;
             }
             body.InsertRange(at, new[]
@@ -200,7 +198,7 @@ namespace CookiesScraps
         {
             var round = StartOfRound.Instance;
             capturing = installed && saveHook && loadHook && __instance && __instance.isHostingGame &&
-                round && !round.isChallengeFile;
+                round && round.IsServer && !round.isChallengeFile;
             saveIndex = 0;
             ResetSave();
         }
@@ -217,19 +215,27 @@ namespace CookiesScraps
             int index = saveIndex++;
             try
             {
-                if (Bar(item) && poses.Count < MaxRecords && item.TryGetComponent<TrophyItem>(out var trophy))
+                if (Bar(item) && item.TryGetComponent<TrophyItem>(out var trophy))
                 {
+                    if (poses.Count >= MaxRecords || trophy.Data == null || trophy.Data.Length < 13 ||
+                        trophy.Data.Length > TrophyPose.Limit) { capturing = false; return; }
                     Stamp(index, item).Write(stamps, (ulong)poses.Count);
                     poses.Add(trophy.Data);
                 }
             }
-            catch (Exception ex) { Warn(ex); }
+            catch (Exception ex) { capturing = false; Warn(ex); }
         }
 
         [HarmonyPostfix, HarmonyPatch(typeof(GameNetworkManager), "SaveItemsInShip")]
         private static void Commit(GameNetworkManager __instance)
         {
-            if (!capturing || !__instance) return;
+            if (!capturing || !__instance || !__instance.isHostingGame || !StartOfRound.Instance ||
+                !StartOfRound.Instance.IsServer || StartOfRound.Instance.isChallengeFile)
+            {
+                capturing = false;
+                ResetSave();
+                return;
+            }
             capturing = false;
             string file = __instance.currentSaveFileName;
             try

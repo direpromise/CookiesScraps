@@ -13,13 +13,16 @@ namespace CookiesShared
         {
             Shader shader = Shader.Find("Unlit/Texture");
             if (!shader || !shader.isSupported) throw new System.NotSupportedException("Unlit texture shader unavailable.");
-            var cmd = new UnityEngine.Rendering.CommandBuffer();
-            var mat = new Material(shader);
-            var rt = RenderTexture.GetTemporary(Size, Size, 24, RenderTextureFormat.ARGB32);
+            UnityEngine.Rendering.CommandBuffer cmd = null;
+            Material mat = null;
+            RenderTexture rt = null;
             var prev = RenderTexture.active;
             Texture2D tex = null;
             try
             {
+                cmd = new UnityEngine.Rendering.CommandBuffer();
+                mat = new Material(shader);
+                rt = RenderTexture.GetTemporary(Size, Size, 24, RenderTextureFormat.ARGB32);
                 bool statue = parts != null && root;
                 var b = statue ? bounds : mesh.bounds;
                 bool gift = type == "GiftBox";
@@ -106,9 +109,9 @@ namespace CookiesShared
             finally
             {
                 RenderTexture.active = prev;
-                RenderTexture.ReleaseTemporary(rt);
-                cmd.Release();
-                UnityEngine.Object.Destroy(mat);
+                if (rt) RenderTexture.ReleaseTemporary(rt);
+                cmd?.Release();
+                if (mat) UnityEngine.Object.Destroy(mat);
             }
         }
         // A little contrast keeps the three faces distinct at inventory scale.

@@ -18,10 +18,11 @@ namespace CookiesScraps
         private Renderer original;
         private Renderer[] bars;
         private GameObject anchor;
-        private MeshFilter[] parts;
+        private MeshRenderer[] parts;
+        private Renderer[] details;
+        private bool reduced;
+        private float checkDetailAt;
         private GoldStatue figure;
-        private BoxCollider grab;
-        private Vector3 oldCenter, oldSize;
         private ScanNodeProperties scanner;
         private string originalText, label;
         private bool visibleModel;
@@ -57,7 +58,6 @@ namespace CookiesScraps
             {
                 collecting = true;
                 corpse.StopFall();
-                RestoreGrip();
                 StartCoroutine(Collect());
                 return;
             }
@@ -68,27 +68,15 @@ namespace CookiesScraps
 
             corpse.StopFall();
             fitted = true;
-            if (!grab) return;
-            // The captured bounds exclude sparkle meshes and are independent of
-            // camera culling. Project the rigid pose onto the vanilla grab box.
+            // Place the fallen body's horizontal center over the unmodified bar.
+            // Preserve height on ordinary landings so the feet never sink into the floor.
             var root = corpse.transform;
             var center = root.TransformPoint(corpse.Pivot);
-            var ext = corpse.Shape.extents;
-            if ((center - transform.position).sqrMagnitude > 9f)
-            {
-                // Keep an out-of-bounds cast over the loot, still full size.
-                float height = Project(root.localToWorldMatrix, ext).y;
-                var at = transform.position + Vector3.up * (height - Item.itemProperties.verticalOffset);
-                root.position += at - center;
-                center = at;
-            }
-            var local = Project(transform.worldToLocalMatrix * root.localToWorldMatrix, ext);
-            var scale = Abs(transform.lossyScale);
-            grab.center = transform.InverseTransformPoint(center);
-            // Keep a usable center target on swarms and oversized enemies.
-            grab.size = new Vector3(Mathf.Clamp(local.x * scale.x, .14f, 1.4f) / scale.x,
-                                   Mathf.Clamp(local.y * scale.y, .14f, 1.4f) / scale.y,
-                                   Mathf.Clamp(local.z * scale.z, .14f, 1.4f) / scale.z) * 2f;
+            var at = transform.position;
+            if ((center - at).sqrMagnitude > 9f)
+                at.y += Project(root.localToWorldMatrix, corpse.Shape.extents).y - Item.itemProperties.verticalOffset;
+            else at.y = center.y;
+            root.position += at - center;
         }
 
         private static Vector3 Project(Matrix4x4 m, Vector3 ext) =>
@@ -98,12 +86,6 @@ namespace CookiesScraps
 
         private static Vector3 Abs(Vector3 v) => new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
 
-        private void RestoreGrip()
-        {
-            if (!grab) return;
-            grab.center = visibleModel ? gripCenter : oldCenter;
-            grab.size = visibleModel ? gripSize : oldSize;
-        }
 
         private IEnumerator Collect()
         {
@@ -137,9 +119,8 @@ namespace CookiesScraps
         {
             if (corpse) corpse.Condense();
             corpse = null;
-            if (!collecting) RestoreGrip();
             collecting = false;
-            if (anchor && Item) anchor.SetActive(visibleModel && !Item.isPocketed && !Item.deactivated);
+            if (anchor && Item) SyncGripVisibility();
             if (!visibleModel) enabled = false;
         }
 
@@ -188,7 +169,7 @@ namespace CookiesScraps
             if (icons.TryGetValue(view.kind, out var icon)) return icon;
             icons[view.kind] = null;
             var texture = IconRenderer.Draw(null, Midas.Foil, "Statue", true, false,
-                view.parts, view.figure.transform, view.figure.Shape);
+                view.figure.GetComponentsInChildren<MeshFilter>(true), view.figure.transform, view.figure.Shape);
             try
             {
                 icon = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
@@ -216,7 +197,7 @@ namespace CookiesScraps
                 try { Build(); }
                 catch (Exception ex)
                 {
-                    Debug.LogWarning("[CookiesScraps] Keeping vanilla model. " + ex.Message);
+                    CookiesShared.ClientRuntime.WarnOnce("Keeping vanilla gold bar.", ex);
                     return;
                 }
             }
@@ -230,14 +211,12 @@ namespace CookiesScraps
                 StopAllCoroutines();
                 FinishPickup();
             }
-            RestoreGrip();
             ShowBody(visibleModel && gameObject.activeInHierarchy);
             enabled = visibleModel || corpse;
-            if (anchor) anchor.SetActive(visibleModel && !corpse && !Item.isPocketed && !Item.deactivated);
+            if (anchor) SyncGripVisibility();
             VariantHotbar.Refresh(Item);
         }
 
-        private Vector3 gripCenter, gripSize;
         private Vector3 restPosition, handOffset;
         private Quaternion restRotation;
         private float restScale;
@@ -253,7 +232,7 @@ namespace CookiesScraps
             var holder = Item.playerHeldBy;
             if (Item.isHeld && holder && !Item.isPocketed)
             {
-                bool firstPerson = holder.IsOwner && holder.gameplayCamera;
+                bool firstPerson = holder == CookiesShared.ClientRuntime.Local && holder.gameplayCamera;
                 var basis = firstPerson ? holder.gameplayCamera.transform : holder.transform;
                 var hand = Quaternion.Inverse(anchor.transform.rotation) * basis.rotation;
                 var model = figure.transform;
@@ -300,23 +279,11 @@ namespace CookiesScraps
                 restRotation = q;
                 restScale = scale;
                 handOffset = (Vector3.up * (s.y * .42f) - bounds.center) * (scale * HandRatio);
-                // Match the grab target to the visible miniature. Keep the
-                // stock layer, interaction range, inventory weight and scan node.
-                if (TryGetComponent<BoxCollider>(out var box))
-                {
-                    var center = model.transform.TransformPoint(bounds.center);
-                    grab = box;
-                    oldCenter = box.center;
-                    oldSize = box.size;
-                    gripCenter = transform.InverseTransformPoint(center);
-                    Vector3 dimensions = Vector3.Max(Vector3.one * .25f, s * scale);
-                    gripSize = Project(transform.worldToLocalMatrix * Matrix4x4.Rotate(transform.rotation * q), dimensions);
-                }
                 scanner = GetComponentInChildren<ScanNodeProperties>(true);
                 originalText = scanner ? scanner.headerText : null;
                 label = "Golden " + name + " statue";
                 figure = model;
-                parts = model.GetComponentsInChildren<MeshFilter>(true);
+                parts = model.GetComponentsInChildren<MeshRenderer>(true);
                 // Capture only the vanilla geometry that was visible before attaching
                 // the miniature. Leave scanner, map markers and particle effects alone.
                 for (int i = 0; i < graphics.Length; i++)
@@ -356,7 +323,6 @@ namespace CookiesScraps
             if (bars != null)
                 foreach (var bar in bars) if (bar) bar.forceRenderingOff = false;
             if (scanner && scanner.headerText == label) scanner.headerText = originalText;
-            if (grab) { grab.center = oldCenter; grab.size = oldSize; }
             if (anchor) Destroy(anchor);
         }
 
@@ -366,8 +332,46 @@ namespace CookiesScraps
             Detach();
         }
 
-        // Use the stock bar mesh as a visibility signal even if the item cached
-        // its renderer list before the pose arrived.
+        private bool SyncGripVisibility()
+        {
+            bool visible = visibleModel && !corpse && !Item.isPocketed && !Item.deactivated &&
+                (!original || original.enabled);
+            if (anchor.activeSelf == visible) return visible;
+
+            // PocketItem disables the meshes before we hide the grip. EquipItem
+            // skips inactive children, so restore only our miniature on reveal.
+            // Leave forceRenderingOff to the detail and gold bar visibility rules.
+            if (visible)
+                foreach (var part in parts)
+                    if (part && !part.enabled) part.enabled = true;
+            anchor.SetActive(visible);
+            return visible;
+        }
+
+        // Only the unheld miniature can lose small details. Keep the body, grab
+        // target, hotbar pose and original full-size cast intact at any distance.
+        private void UpdateDetails()
+        {
+            bool lite = CookiesScrapsBase.Performance.Value && !Item.isHeld;
+            if (!lite && !reduced) return;
+            if (lite && Time.unscaledTime < checkDetailAt) return;
+            checkDetailAt = Time.unscaledTime + .35f;
+            var round = StartOfRound.Instance;
+            var camera = round ? round.activeCamera : null;
+            bool far = lite && camera && (camera.transform.position - transform.position).sqrMagnitude > (reduced ? 100f : 144f);
+            if (far == reduced) return;
+            if (details == null)
+            {
+                var small = new List<Renderer>();
+                foreach (var r in parts)
+                    if (r && !r.forceRenderingOff && r.bounds.size.sqrMagnitude < .0169f) small.Add(r);
+                // A fragmented model (e.g. a swarm) might consist only of tiny parts.
+                details = small.Count == parts.Length ? Array.Empty<Renderer>() : small.ToArray();
+            }
+            foreach (var renderer in details) if (renderer) renderer.forceRenderingOff = far;
+            reduced = far;
+        }
+
         private void LateUpdate()
         {
             if (!Item) return;
@@ -378,15 +382,9 @@ namespace CookiesScraps
                 return;
             }
             if (!anchor) return;
-            for (int i = 0; i < bars.Length; i++)
-            {
-                var bar = bars[i];
-                if (bar && !bar.forceRenderingOff) bar.forceRenderingOff = true;
-            }
             if ((Item.isHeld || inHand) && figure) UpdateGripPose();
             if (!ReferenceEquals(corpse, null)) UpdateBody();
-            bool visible = !corpse && !Item.isPocketed && !Item.deactivated && (!original || original.enabled);
-            if (anchor.activeSelf != visible) anchor.SetActive(visible);
+            if (SyncGripVisibility() && parts.Length > 1) UpdateDetails();
         }
     }
 }

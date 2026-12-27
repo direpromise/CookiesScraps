@@ -10,26 +10,30 @@ namespace CookiesShared
     internal static class VariantMemory
     {
         private static ConfigEntry<bool> stable;
-        private static Action refresh;
+        private static StartOfRound session;
+        private static bool useStable;
         internal static Action SessionEnded { get; set; }
 
-        internal static void Install(Harmony harmony, ManualLogSource log, ConfigEntry<bool> option, Action onChange)
+        internal static void Install(Harmony harmony, ManualLogSource log, ConfigEntry<bool> option)
         {
             stable = option;
-            refresh = onChange;
-            stable.SettingChanged -= Changed;
-            stable.SettingChanged += Changed;
             ClientRuntime.Hook(harmony, log, typeof(StartOfRound), "OnDestroy", typeof(VariantMemory), nameof(Reset));
         }
 
-        private static void Changed(object sender, EventArgs args) => refresh?.Invoke();
 
         // Network IDs survive movement and stacking, but can be reassigned on
         // reload. Stable mode groups identical types and prices across saves.
         internal static ulong Get(GrabbableObject item)
         {
             if (!item || !item.itemProperties) return 0;
-            return stable != null && stable.Value
+            // Changing this setting mid-lobby must never reroll a sale or weapon.
+            var round = StartOfRound.Instance;
+            if (!ReferenceEquals(round, session) || !round)
+            {
+                session = round;
+                useStable = stable != null && stable.Value;
+            }
+            return useStable
                 ? VariantRoll.StableId(item.itemProperties.itemId)
                 : item.NetworkObjectId;
         }
@@ -39,15 +43,16 @@ namespace CookiesShared
 
         private static void Reset()
         {
-            SessionEnded?.Invoke();
-            VariantHotbar.ClearSession();
+            session = null;
+            ClientRuntime.ResetWarnings();
+            try { SessionEnded?.Invoke(); }
+            catch (Exception e) { ClientRuntime.WarnOnce("Could not retire all variants.", e); }
+            finally { VariantHotbar.ClearSession(); }
         }
 
         internal static void Uninstall()
         {
-            if (stable != null) stable.SettingChanged -= Changed;
             stable = null;
-            refresh = null;
             Reset();
             SessionEnded = null;
         }
