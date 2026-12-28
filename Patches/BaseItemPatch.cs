@@ -17,6 +17,8 @@ namespace CookiesScraps
                 nameof(AfterStart), signature: System.Type.EmptyTypes);
             ClientRuntime.Hook(harmony, log, typeof(GrabbableObject), "SetScrapValue", typeof(BaseItemPatch),
                 nameof(AfterValue), signature: new[] { typeof(int) });
+            ClientRuntime.Hook(harmony, log, typeof(GrabbableObject), "EquipItem", typeof(BaseItemPatch),
+                nameof(AfterEquip), signature: System.Type.EmptyTypes);
         }
 
 
@@ -69,6 +71,13 @@ namespace CookiesScraps
             var skin = __instance.gameObject.AddComponent<ScrapSkin>();
             views.Add(__instance, skin);
             skin.Init(__instance, group);
+        }
+
+        // A previously inactive world item may have spawned after the bounded wait.
+        private static void AfterEquip(GrabbableObject __instance)
+        {
+            if (__instance && __instance.IsSpawned && !VariantHotbar.TakingPhoto(__instance.itemProperties))
+                AfterValue(__instance);
         }
 
         private static void AfterValue(GrabbableObject __instance)
@@ -153,15 +162,7 @@ namespace CookiesScraps
         private IEnumerator WaitForSpawn()
         {
             waiting = true;
-            float limit = Time.realtimeSinceStartup + 5f;
-            while (item && !item.IsSpawned && Time.realtimeSinceStartup < limit)
-                yield return null;
-            // Only newly rendered base icons need this brief delay. A stalled
-            // or disabled third-party camera must never disable a world skin.
-            float deadline = Time.realtimeSinceStartup + 2f;
-            while (item && VariantHotbar.TakingPhoto(item.itemProperties) &&
-                   Time.realtimeSinceStartup < deadline)
-                yield return null;
+            yield return VariantHotbar.WaitForAppearance(item);
             waiting = false;
             Refresh();
         }

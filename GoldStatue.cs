@@ -119,13 +119,16 @@ namespace CookiesScraps
                 var prop = r.GetComponentInParent<GrabbableObject>();
                 if (prop && !(victim is CaveDwellerAI) && (useSuit || !(victim is DeadBodyInfo))) continue;
                 if (!(r is MeshRenderer) && !(r is SkinnedMeshRenderer)) continue;
-                if (!useSuit && !r.forceRenderingOff) hidden.Add(r);
+                if (visual && !useSuit && !r.forceRenderingOff) hidden.Add(r);
                 // The owner hides first-person clothing decals and moves camera
                 // helpers out of the ship on death. Neither changes the suit.
                 bool decal = useSuit && (r.name == "LevelSticker" || r.name == "BetaBadge");
                 if (lower.Contains(r) || !r.gameObject.activeInHierarchy ||
                     (!decal && !(r is SkinnedMeshRenderer) && !(victim is DressGirlAI) &&
                         (!r.enabled || r.shadowCastingMode == ShadowCastingMode.ShadowsOnly))) continue;
+                // With local statues disabled only serialize the rig for future saves.
+                // Skip skin baking, materials, physics and all child renderers.
+                if (!visual) { pose?.Record(r); continue; }
                 Mesh mesh;
                 if (r is SkinnedMeshRenderer skin)
                 {
@@ -141,10 +144,10 @@ namespace CookiesScraps
                 pose?.Record(r);
                 AddPart(mesh, r.transform, gold, r is SkinnedMeshRenderer);
             }
+            if (!visual) return false;
             if (count == 0 && (victim is RedLocustBees || victim is ButlerBeesEnemyAI || victim is DocileLocustBeesAI))
                 CastSwarm(((EnemyAI)victim).NetworkObjectId, victim is DocileLocustBeesAI, gold);
             if (count == 0) return false;
-            if (!visual) { hidden.Clear(); return true; }
             var size = shape.size;
             // Only this root simulates physics. The captured pose has no bones,
             // scripts, damage colliders, network components or pickup behaviour.

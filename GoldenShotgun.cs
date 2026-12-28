@@ -32,6 +32,8 @@ namespace CookiesScraps
                 nameof(Fired), true, new[] { typeof(Vector3), typeof(Vector3) });
             ClientRuntime.Hook(harmony, log, typeof(GrabbableObject), "EquipItem", typeof(GoldenShotgun),
                 nameof(Equipped), signature: Type.EmptyTypes);
+            ClientRuntime.Hook(harmony, log, typeof(ShotgunItem), nameof(ShotgunItem.DiscardItem),
+                typeof(Midas), nameof(Midas.ForgetGun), true, Type.EmptyTypes);
         }
 
         private static void Equipped(GrabbableObject __instance)
@@ -76,9 +78,7 @@ namespace CookiesScraps
 
         private static IEnumerator WaitForSpawn(ShotgunItem gun)
         {
-            float end = Time.realtimeSinceStartup + 5f;
-            while (gun && (!gun.IsSpawned || VariantHotbar.TakingPhoto(gun.itemProperties)) &&
-                Time.realtimeSinceStartup < end) yield return null;
+            yield return VariantHotbar.WaitForAppearance(gun);
             if (gun && gun.IsSpawned) Apply(gun);
         }
 

@@ -14,7 +14,9 @@ namespace CookiesScraps
         internal byte[] Data;
         private static readonly Dictionary<GrabbableObject, TrophyItem> views =
             new Dictionary<GrabbableObject, TrophyItem>();
-        private static readonly Dictionary<uint, Sprite> icons = new Dictionary<uint, Sprite>();
+        internal static IEnumerable<TrophyItem> Active => views.Values;
+        private Sprite icon;
+        private bool iconAttempted;
         private Renderer original;
         private Renderer[] bars;
         private GameObject anchor;
@@ -26,7 +28,6 @@ namespace CookiesScraps
         private ScanNodeProperties scanner;
         private string originalText, label;
         private bool visibleModel;
-        private uint kind;
         private GoldStatue corpse;
         private float dropTime;
         private bool fitted, collecting;
@@ -159,23 +160,22 @@ namespace CookiesScraps
             foreach (var view in views.Values)
                 if (view) view.Detach();
             views.Clear();
-            icons.Clear(); // VariantHotbar owns and releases the generated sprites.
         }
 
         internal static Sprite Icon(GrabbableObject item)
         {
             if (!views.TryGetValue(item, out var view) || !view || !view.visibleModel ||
                 !view.figure || !Midas.Foil) return null;
-            if (icons.TryGetValue(view.kind, out var icon)) return icon;
-            icons[view.kind] = null;
+            // Two statues of the same enemy can have completely different silhouettes.
+            if (view.iconAttempted) return view.icon;
+            view.iconAttempted = true;
             var texture = IconRenderer.Draw(null, Midas.Foil, "Statue", true, false,
                 view.figure.GetComponentsInChildren<MeshFilter>(true), view.figure.transform, view.figure.Shape);
             try
             {
-                icon = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
+                view.icon = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
                     new Vector2(.5f,.5f), 100f, 0, SpriteMeshType.FullRect);
-                icons[view.kind] = icon;
-                return icon;
+                return view.icon;
             }
             catch { Destroy(texture); throw; }
         }
@@ -183,7 +183,6 @@ namespace CookiesScraps
         internal void Show()
         {
             if (!Item || !Item.itemProperties || Data == null || Data.Length < 13) return;
-            kind = BitConverter.ToUInt32(Data, 0);
             views[Item] = this;
             CookiesScrapsBase.Statues.SettingChanged += Toggle;
             Toggle(null, null);
@@ -307,6 +306,8 @@ namespace CookiesScraps
 
         private void Detach()
         {
+            VariantHotbar.ReleasePrivateIcon(icon);
+            icon = null;
             CookiesScrapsBase.Statues.SettingChanged -= Toggle;
             if (!ReferenceEquals(corpse, null))
             {

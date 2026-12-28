@@ -100,6 +100,26 @@ namespace CookiesScraps
             return data;
         }
 
+        // Check the wire layout before creating objects or baking meshes.
+        // Build also validates the prefab, bone counts and each transform.
+        internal static bool ValidLayout(byte[] data)
+        {
+            const int header = 13, transform = 10 * sizeof(float);
+            const int part = sizeof(ushort) + sizeof(uint) + transform + sizeof(ushort);
+            if (data == null || data.Length < header || data.Length > Limit || data[12] > PartLimit) return false;
+            int at = header, total = 0;
+            for (int i = 0; i < data[12]; i++)
+            {
+                if (at + part > data.Length) return false;
+                at += part;
+                int count = BitConverter.ToUInt16(data, at - sizeof(ushort));
+                total += count;
+                if (total > BoneLimit) return false;
+                at += count * transform;
+            }
+            return at == data.Length;
+        }
+
         private static void Read(Transform t, BinaryReader input)
         {
             var p = new Vector3(input.ReadSingle(), input.ReadSingle(), input.ReadSingle());

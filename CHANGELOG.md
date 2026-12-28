@@ -1,3 +1,11 @@
+# 1.3.17
+
+- Joined late? **Sync statues on join** brings back the poses saved by the host, even after reloading the ship. Both players need this version with sync enabled. Vanilla players still see gold bars.
+- Fixed two statues of the same enemy sharing the first hotbar icon. Each icon now shows its own pose.
+- Fixed missed Midas kills when shotgun hits arrive out of order. A single blast can still turn several enemies to gold.
+- Fixed gold bars from presents getting mistaken for nearby statue drops.
+- Added a Lethal Company-style settings menu and updated the gallery. Improved hotbar refresh when RuntimeIcons takes a little longer to load.
+
 # 1.3.16
 
 - Added 1% Golden Flashlights, golden shotgun reload effects, a design gallery and Performance mode.

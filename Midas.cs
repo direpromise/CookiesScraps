@@ -157,27 +157,57 @@ namespace CookiesScraps
         {
             internal EnemyAI Enemy;
             internal ShotgunItem Gun;
+            internal PlayerControllerB Actor;
             internal int Source;
             internal float Until;
         }
         private static readonly List<Pending> pending = new List<Pending>();
+        private static readonly List<Pending> shots = new List<Pending>();
         private static ShotgunItem localGun;
         private static int localFrame = -1;
+
+        private static bool Holding(ShotgunItem gun, PlayerControllerB actor) =>
+            gun && gun.IsSpawned && actor && actor.IsSpawned && actor.isPlayerControlled &&
+            gun.isHeld && !gun.isPocketed && gun.playerHeldBy == actor &&
+            actor.currentlyHeldObjectServer == gun && gun.OwnerClientId == actor.actualClientId;
+
+        internal static void ForgetGun(ShotgunItem __instance)
+        {
+            if (localGun == __instance) localGun = null;
+            for (int i = shots.Count - 1; i >= 0; i--)
+                if (shots[i].Gun == __instance) shots.RemoveAt(i);
+            for (int i = pending.Count - 1; i >= 0; i--)
+                if (pending[i].Gun == __instance) pending.RemoveAt(i);
+        }
+
+        private static bool Matches(Pending entry, ShotgunItem gun, PlayerControllerB actor, float now) =>
+            entry.Gun == gun && entry.Actor == actor && entry.Source == (int)actor.playerClientId && entry.Until > now;
 
         internal static void Shot(ShotgunItem gun, Vector3 origin, Vector3 direction, bool golden)
         {
             float now = Time.realtimeSinceStartup;
+            var shooter = gun.playerHeldBy;
+            bool eligible = golden && Holding(gun, shooter);
             if (gun.IsOwner)
             {
                 localFrame = Time.frameCount;
-                localGun = golden ? gun : null;
+                localGun = eligible ? gun : null;
+            }
+            // A remote blast can arrive before its hits. Retain only the newest
+            // shot per gun, including multi-victim blasts. Discard stale owners.
+            for (int i = shots.Count - 1; i >= 0; i--)
+                if (shots[i].Gun == gun || !shots[i].Gun || shots[i].Until <= now) shots.RemoveAt(i);
+            if (eligible && !gun.IsOwner)
+            {
+                if (shots.Count >= 32) shots.RemoveAt(0);
+                shots.Add(new Pending { Gun = gun, Actor = shooter, Source = (int)shooter.playerClientId, Until = now + .65f });
             }
             for (int i = pending.Count - 1; i >= 0; i--)
             {
                 var hit = pending[i];
                 if (hit.Gun != gun && hit.Enemy && hit.Until > now) continue;
                 pending.RemoveAt(i);
-                if (golden && hit.Gun == gun && hit.Enemy && hit.Until > now)
+                if (eligible && hit.Enemy && Matches(hit, gun, shooter, now))
                     MarkBlast(hit.Enemy, hit.Source);
             }
             // Shotgun victims take damage locally, then the vanilla player
@@ -226,8 +256,8 @@ namespace CookiesScraps
                 if (!pending[i].Enemy || pending[i].Enemy == enemy || pending[i].Until <= Time.realtimeSinceStartup)
                     pending.RemoveAt(i);
             if (id == -1 && (force == 2 || force == 3 || force == 5) && p &&
-                p.currentlyHeldObjectServer is ShotgunItem gun && gun && gun.playerHeldBy == p &&
-                gun.isHeld && !gun.isPocketed && GoldenShotgun.IsGold(gun))
+                p.currentlyHeldObjectServer is ShotgunItem gun && Holding(gun, p) &&
+                source == (int)p.playerClientId && GoldenShotgun.IsGold(gun))
             {
                 if (!remote && localGun == gun && localFrame == Time.frameCount)
                 {
@@ -236,8 +266,16 @@ namespace CookiesScraps
                 }
                 if (remote)
                 {
-                    pending.Add(new Pending { Gun = gun, Enemy = enemy, Source = source,
-                        Until = Time.realtimeSinceStartup + .65f });
+                    float now = Time.realtimeSinceStartup;
+                    for (int i = shots.Count - 1; i >= 0; i--)
+                    {
+                        if (!Matches(shots[i], gun, p, now)) continue;
+                        MarkBlast(enemy, source);
+                        return;
+                    }
+                    if (pending.Count >= 128) pending.RemoveAt(0);
+                    pending.Add(new Pending { Gun = gun, Actor = p, Enemy = enemy, Source = source,
+                        Until = now + .65f });
                 }
             }
             MarkHit(enemy, source, id == 1);
@@ -342,27 +380,40 @@ namespace CookiesScraps
             float volume = CookiesScrapsBase.Impact.Value;
             var enemy = subject as EnemyAI;
             bool canPose = enemy && enemy.enemyType && enemy.enemyType.enemyPrefab && !round.isChallengeFile;
-            bool reward = canPose && enemy.IsServer && CookiesScrapsBase.SellStatues.Value && CookiesScrapsBase.NormalHost;
+            bool reward = enemy && enemy.IsServer && enemy.IsSpawned && enemy.enemyType &&
+                enemy.NetworkObject && !enemy.NetworkObject.IsPlayerObject && CookiesScrapsBase.SellStatues.Value &&
+                CookiesScrapsBase.NormalHost;
             if (!visual && !reward && volume <= 0) return;
             mark.Frozen = true;
             GoldStatue statue = null;
+            byte[] data = null;
+            var origin = subject.transform.position;
+            var point = contact ?? mark.Swing;
             try
             {
-                var origin = subject.transform.position;
-                var point = contact ?? mark.Swing;
-                byte[] data = null;
-                if (visual || reward)
+                if (visual || (reward && canPose))
                 {
-                    var pose = reward || (canPose && visual && !enemy.IsServer) ? new TrophyPose(enemy) : null;
+                    var pose = canPose && (reward || !enemy.IsServer) ? new TrophyPose(enemy) : null;
                     statue = new GameObject("Midas " + subject.name).AddComponent<GoldStatue>();
                     statue.gameObject.SetActive(false);
-                    if (!statue.Cast(subject, Gold(), suit, pose, visual))
+                    bool cast = statue.Cast(subject, visual ? Gold() : null, suit, pose, visual);
+                    data = pose?.Finish();
+                    if (!visual || !cast)
                     {
                         Object.Destroy(statue.gameObject);
                         statue = null;
                     }
-                    else data = pose?.Finish();
                 }
+            }
+            catch (Exception e)
+            {
+                // The renderer or rig may be missing. Death confirmation still owns the reward.
+                if (statue) Object.Destroy(statue.gameObject);
+                statue = null;
+                Warn(e);
+            }
+            try
+            {
                 round.StartCoroutine(Confirm(round, enemy, mark, statue, data, origin, point, visual, reward, volume));
             }
             catch (Exception e)
@@ -382,7 +433,7 @@ namespace CookiesScraps
             bool crew = ReferenceEquals(enemy, null);
             if (statue) Waiting.Add(statue);
             yield return null;
-            if (statue) Waiting.Remove(statue);
+            if (!ReferenceEquals(statue, null)) Waiting.Remove(statue);
             if (session != sessionId || !round || round != StartOfRound.Instance ||
                 (!crew && !mark.Removed && (!enemy || !enemy.isEnemyDead)))
             {
@@ -391,16 +442,17 @@ namespace CookiesScraps
                 mark.Until = 0;
                 yield break;
             }
+            if (reward && !crew)
+            {
+                try { TrophyService.Schedule(statue, data, contact ?? (origin + Vector3.up * 1.15f)); }
+                catch (Exception e) { Warn(e); }
+            }
             if (volume > 0) PlayImpact(origin, volume);
             if (!statue) yield break;
             try
             {
                 if (visual) statue.Reveal();
-                if (data != null)
-                {
-                    if (reward) TrophyService.Schedule(statue, data, contact ?? (origin + Vector3.up * 1.15f));
-                    else statue.ExpectPickup(enemy, data, contact);
-                }
+                if (!reward && data != null) statue.ExpectPickup(enemy, data, contact);
                 Statues.Enqueue(statue);
                 if (Statues.Count > 32) Retire();
             }
@@ -483,6 +535,8 @@ namespace CookiesScraps
             }
             warned = false;
             pending.Clear();
+            shots.Clear();
+            TrophyService.CancelPending();
             localGun = null;
             localFrame = -1;
             while (Statues.Count != 0) Retire();

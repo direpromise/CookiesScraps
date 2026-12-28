@@ -71,12 +71,16 @@ namespace CookiesShared
                 cmd.SetViewProjectionMatrices(view, proj);
                 if (statue)
                 {
-                    var local = model * root.worldToLocalMatrix;
                     foreach (var part in parts)
                     {
                         if (!part || !part.sharedMesh) continue;
                         var partMesh = part.sharedMesh;
-                        var matrix = local * part.transform.localToWorldMatrix;
+                        // A miniature's direct children already have the saved pose.
+                        // Avoid rounding differences from the current hand or ship transform.
+                        var t = part.transform;
+                        var matrix = model * (t.parent == root
+                            ? Matrix4x4.TRS(t.localPosition, t.localRotation, t.localScale)
+                            : root.worldToLocalMatrix * t.localToWorldMatrix);
                         for (int i = 0; i < partMesh.subMeshCount; i++)
                             cmd.DrawMesh(partMesh, matrix, mat, i, 0);
                     }

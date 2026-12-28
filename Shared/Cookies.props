@@ -19,6 +19,9 @@
     <Reference Include="LethalConfig" HintPath="$(LethalConfigDll)" Private="false" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <EmbeddedResource Include="$(MSBuildProjectDirectory)\icon.png" LogicalName="icon.png" />
+    <Compile Include="$(MSBuildThisFileDirectory)CompanyMenu.cs" Link="CompanyMenu.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)SettingsPanel.cs" Link="SettingsPanel.cs" />
+    <Reference Include="Unity.TextMeshPro;UnityEngine.TextCoreTextEngineModule;UnityEngine.TextCoreFontEngineModule" Private="false" />
     <Reference Include="UnityEngine.ImageConversionModule" Private="false" />
     <Reference Include="0Harmony;BepInEx;Assembly-CSharp;Unity.Netcode.Runtime;UnityEngine;UnityEngine.CoreModule" Private="false" />
   </ItemGroup>

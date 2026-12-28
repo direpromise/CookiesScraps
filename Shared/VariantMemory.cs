@@ -17,23 +17,36 @@ namespace CookiesShared
         internal static void Install(Harmony harmony, ManualLogSource log, ConfigEntry<bool> option)
         {
             stable = option;
-            ClientRuntime.Hook(harmony, log, typeof(StartOfRound), "OnDestroy", typeof(VariantMemory), nameof(Reset));
+            ClientRuntime.Hook(harmony, log, typeof(StartOfRound), "Awake", typeof(VariantMemory),
+                nameof(Begin), signature: Type.EmptyTypes);
+            ClientRuntime.Hook(harmony, log, typeof(StartOfRound), "OnDestroy", typeof(VariantMemory),
+                nameof(End), signature: Type.EmptyTypes);
+            Begin(StartOfRound.Instance);
         }
 
+        // The first query can occur before Awake finishes. Never re-read a
+        // pending config change for the same lobby, even on an empty ship.
+        private static void Begin(StartOfRound __instance)
+        {
+            if (!__instance || __instance != StartOfRound.Instance || ReferenceEquals(__instance, session)) return;
+            if (!ReferenceEquals(session, null)) Reset();
+            session = __instance;
+            useStable = stable != null && stable.Value;
+        }
+
+        private static void End(StartOfRound __instance)
+        {
+            if (ReferenceEquals(session, __instance) || ReferenceEquals(session, null)) Reset();
+        }
 
         // Network IDs survive movement and stacking, but can be reassigned on
         // reload. Stable mode groups identical types and prices across saves.
         internal static ulong Get(GrabbableObject item)
         {
             if (!item || !item.itemProperties) return 0;
-            // Changing this setting mid-lobby must never reroll a sale or weapon.
             var round = StartOfRound.Instance;
-            if (!ReferenceEquals(round, session) || !round)
-            {
-                session = round;
-                useStable = stable != null && stable.Value;
-            }
-            return useStable
+            if (round && !ReferenceEquals(round, session)) Begin(round);
+            return round && useStable
                 ? VariantRoll.StableId(item.itemProperties.itemId)
                 : item.NetworkObjectId;
         }
@@ -44,6 +57,7 @@ namespace CookiesShared
         private static void Reset()
         {
             session = null;
+            useStable = false;
             ClientRuntime.ResetWarnings();
             try { SessionEnded?.Invoke(); }
             catch (Exception e) { ClientRuntime.WarnOnce("Could not retire all variants.", e); }

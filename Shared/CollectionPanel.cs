@@ -1,159 +1,194 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.InputSystem;
 
 namespace CookiesShared
 {
-    // Created only from LethalConfig. Eight visible entries at most, no prefab
-    // spawns, camera, HUD changes or idle Update after the panel closes.
-    internal sealed class CollectionPanel : MonoBehaviour
+    // One page of reusable controls. Gallery cards use the hotbar atlas and
+    // prepare missing previews lazily. No extra scene, camera or item spawns.
+    internal sealed class CollectionPanel : CompanyMenu
     {
         internal sealed class Entry
         {
-            internal string Group, Label, Search = null;
+            internal string Group, Label, Search = null, Alias = null;
             internal Action<Entry> Prepare = null;
             internal Texture Map = null;
             internal Rect Crop = new Rect(0, 0, 1, 1);
             internal Action Hear = null, Toggle = null;
             internal Func<bool> Blocked = null;
         }
-
-        private const int Size = 8;
-        private static readonly Color Ink = new Color(.055f,.064f,.082f);
-        private static readonly Color Slate = new Color(.115f,.137f,.171f);
-        private static readonly Color Gold = new Color(1f,.75f,.34f);
-        private static readonly Color Muted = new Color(.69f,.76f,.82f);
-        private static CollectionPanel active;
-        private Font font;
-        private RectTransform panel, page;
-        private IList<Entry> all;
-        private readonly List<Entry> filtered = new List<Entry>();
-        private readonly List<string> groups = new List<string> { "All" };
-        private int first, group;
-        private string query = "";
-        private bool blockedOnly, sounds;
-        private Action onClose;
         private sealed class Row
         {
             internal RectTransform Root;
-            internal Text Category, Title, Toggle;
+            internal TextMeshProUGUI Category, Title;
+            internal MenuButton Play, Toggle;
             internal RawImage Icon;
             internal Entry Model;
         }
-        private readonly Row[] rows = new Row[Size];
-        private Text category, mode, empty, summary;
-        private InputField search;
-        private bool fromPause;
-        private GameNetcodeStuff.PlayerControllerB opener;
 
-        internal static void Open(string title, IList<Entry> entries, Action close = null)
+        private const int Size = 8;
+        private static CollectionPanel active;
+        internal static bool Visible => active;
+        private IList<Entry> all;
+        private readonly List<Entry> filtered = new List<Entry>();
+        private readonly List<string> groups = new List<string> { "All" };
+        private readonly Row[] rows = new Row[Size];
+        private readonly List<MenuButton> tabs = new List<MenuButton>();
+        private TextMeshProUGUI empty, summary;
+        private TMP_InputField search;
+        private int first, group;
+        private string query = "";
+        private bool sounds, blockedOnly, filterDirty;
+
+        internal static void InvalidateFilter()
         {
-            if (active) active.Close();
-            var go = new GameObject("Cookies collection", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            active = go.AddComponent<CollectionPanel>();
-            try { active.Build(title, entries, close); }
-            catch { active.Close(); throw; }
+            if (active && active.sounds) active.filterDirty = true;
+        }
+        private MenuButton category, mode, previousPage, nextPage, back;
+        private Entry playing;
+        private Func<bool> running;
+        private Action stop;
+
+        internal static void Open(string title, IList<Entry> entries, Action close = null, Func<bool> isPlaying = null)
+        {
+            Dismiss();
+            var m = active = Create<CollectionPanel>("Cookies collection");
+            try { m.Build(title, entries, close, isPlaying); }
+            catch { m.Close(); throw; }
         }
 
-        private void Build(string title, IList<Entry> entries, Action close)
+        private void Build(string title, IList<Entry> entries, Action close, Func<bool> isPlaying)
         {
             all = entries;
-            opener = ClientRuntime.Local;
-            fromPause = opener && opener.quickMenuManager && opener.quickMenuManager.isMenuOpen;
-            onClose = close;
+            stop = close;
+            running = isPlaying;
             sounds = close != null;
-            foreach (var e in entries) if (!groups.Contains(e.Group)) groups.Add(e.Group);
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            var canvas = GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 32760;
-            var scaler = GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1200, 800);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-            var veil = Box((RectTransform)transform, 0,0,0,0,new Color(.01f,.015f,.03f,.89f));
-            veil.anchorMin = Vector2.zero; veil.anchorMax = Vector2.one;
-            panel = Box(veil, 0,0,1100,710,Ink);
-            panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(.5f,.5f);
-            Label(panel, 30,16,820,54,title,31,Gold,TextAnchor.MiddleLeft);
-            Button(panel, 970,23,100,42,"Close",Close);
-            if (sounds)
+            foreach (var e in entries)
             {
-                var field = Box(panel,492,76,266,40,Slate);
-                var input = search = field.gameObject.AddComponent<InputField>();
-                input.targetGraphic=field.GetComponent<Image>();
-                input.textComponent=Label(field,10,0,246,40,"",18,Color.white,TextAnchor.MiddleLeft);
-                input.placeholder=Label(field,10,0,246,40,"Search recordings",18,Muted,TextAnchor.MiddleLeft);
-                input.caretColor=Gold;
-                input.characterLimit=60;
-                input.onValueChanged.AddListener(value=>{query=value.Trim();first=0;Draw();});
+                if (!groups.Contains(e.Group)) groups.Add(e.Group);
+                if (e.Alias != null && !groups.Contains(e.Alias)) groups.Add(e.Alias);
             }
-            page = Rect(panel,0,76,1100,634);
-            Button(page,30,0,52,40,"<",()=>Filter(-1));
-            category = Button(page,88,0,334,40,groups[group],()=>Filter(1));
-            Button(page,428,0,52,40,">",()=>Filter(1));
-            if (sounds)
-                mode = Button(page,770,0,300,40,"",()=>{blockedOnly=!blockedOnly;group=first=0;Draw();});
-            else Label(page,580,0,490,40,"Preview only    /    No changes to your rolls",17,Muted,TextAnchor.MiddleRight);
-            empty = Label(page,40,250,1020,70,sounds ? "No matching recordings" : "No designs available",26,Muted);
-            for (int i=0;i<Size;i++)
+            Begin(title, sounds ? "[ CookiesSounds ]" : title == "GIFT BOXES" ? "[ CookiesPresents ]" : "[ CookiesScraps ]", () =>
+            {
+                if (active == this) active = null;
+                stop?.Invoke();
+            }, SettingsPanel.Current);
+            if (sounds) SoundFilters();
+            else
+            {
+                int w = Math.Min(205, 920 / groups.Count);
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    int ix = i;
+                    tabs.Add(Button(panel, i * w, 77, w - 7, 41, "> " + groups[i], () => { group = ix; first = 0; Draw(); }, true));
+                }
+                Text(panel, 925, 76, 255, 43, "Preview only", 21, Muted, TextAlignmentOptions.MidlineRight);
+            }
+            empty = Text(panel, 28, 308, 1124, 76, sounds ? "No matching recordings" : "No designs available",
+                30, Muted, TextAlignmentOptions.Center);
+            for (int i = 0; i < Size; i++)
             {
                 var row = rows[i] = new Row();
-                if (sounds)
-                {
-                    row.Root = Box(page,30,55+i*63,1040,57,Slate);
-                    row.Category = Label(row.Root,14,1,229,55,"",17,Muted,TextAnchor.MiddleLeft);
-                    row.Title = Label(row.Root,248,1,520,55,"",19,Color.white,TextAnchor.MiddleLeft);
-                    Button(row.Root,779,8,93,41,"Play",()=>row.Model?.Hear?.Invoke());
-                    row.Toggle = Button(row.Root,882,8,148,41,"",()=>{row.Model?.Toggle?.Invoke();Draw();});
-                }
-                else
-                {
-                    row.Root = Box(page,30+i%4*263,56+i/4*253,251,240,Slate);
-                    row.Icon = Rect(row.Root,43,4,165,165).gameObject.AddComponent<RawImage>();
-                    row.Icon.raycastTarget = false;
-                    row.Title = Label(row.Root,6,165,239,38,"",21,Color.white);
-                    row.Category = Label(row.Root,4,201,243,32,"",16,Gold);
-                }
+                if (sounds) BuildSoundRow(i, row);
+                else BuildCard(i, row);
             }
-            Button(page,30,570,156,43,"Previous",()=>{first=first>0?first-Size:Math.Max(0,(filtered.Count-1)/Size*Size);Draw();});
-            summary = Label(page,200,570,700,43,"",19,Muted);
-            Button(page,914,570,156,43,"Next",()=>{first=first+Size<filtered.Count?first+Size:0;Draw();});
+            Box(panel, 0, 592, Width, 1, Line);
+            back = Button(panel, 0, 608, 204, 44, "> Back", Close, true, 26);
+            summary = Text(panel, 218, 607, 492, 45, "", 22, Muted);
+            previousPage = Button(panel, 728, 607, 221, 45, "[ Previous ]", () => { first = first > 0 ? first - Size : Math.Max(0, (filtered.Count - 1) / Size * Size); ShowPage(); });
+            nextPage = Button(panel, 969, 607, 211, 45, "[ Next ]", () => { first = first + Size < filtered.Count ? first + Size : 0; ShowPage(); });
             Draw();
+            Focus(back);
+        }
+        private void SoundFilters()
+        {
+            Text(panel, 420, 3, 415, 50, "Blocks save immediately", 19, Muted, TextAlignmentOptions.Center);
+            Button(panel, 0, 75, 47, 44, "<", () => Filter(-1));
+            category = Button(panel, 50, 75, 346, 44, "All", () => Filter(1), false, 23, true);
+            category.GetComponentInChildren<TextMeshProUGUI>().enableWordWrapping = true;
+            Button(panel, 399, 75, 47, 44, ">", () => Filter(1));
+            var field = Box(panel, 461, 75, 394, 44, Dark);
+            Outline(field, White, 1.5f);
+            search = Input(field, "", "Search recordings...", 22, TextAlignmentOptions.MidlineLeft, 60);
+            search.onValueChanged.AddListener(value => { query = value.Trim(); first = 0; Draw(); });
+            mode = Button(panel, 870, 75, 310, 44, "", () => { blockedOnly = !blockedOnly; group = first = 0; Draw(); }, false, 22, true);
+            Text(panel, 12, 131, 305, 36, "SOUND", 22, Red);
+            Text(panel, 325, 131, 521, 36, "RECORDING", 22, Red);
+            Box(panel, 0, 168, Width, 1, Line);
+        }
+        private void BuildSoundRow(int i, Row row)
+        {
+            row.Root = Box(panel, 0, 174 + i * 51, 1180, 48, i % 2 == 0 ? Shade : Dark);
+            row.Category = Text(row.Root, 12, 0, 303, 48, "", 21, Muted, wrap: true);
+            row.Title = Text(row.Root, 325, 0, 529, 48, "", 23, White, wrap: true);
+            row.Play = Button(row.Root, 866, 4, 128, 40, "Play", () => Play(row.Model));
+            row.Toggle = Button(row.Root, 1000, 4, 171, 40, "Block", () =>
+            {
+                row.Model.Toggle?.Invoke();
+                Draw();
+            });
+        }
+
+        private void BuildCard(int i, Row row)
+        {
+            row.Root = Box(panel, i % 4 * 299, 133 + i / 4 * 228, 283, 216, Dark);
+            Outline(row.Root, Line);
+            row.Category = Text(row.Root, 12, 4, 259, 28, "", 18, Orange);
+            row.Icon = Rect(row.Root, 68, 23, 147, 147, "Preview").gameObject.AddComponent<RawImage>();
+            row.Icon.raycastTarget = false;
+            row.Title = Text(row.Root, 8, 167, 267, 41, "", 24, White, TextAlignmentOptions.Center);
         }
 
         private void Draw()
         {
+            filterDirty = false;
             filtered.Clear();
             int count = 0;
             foreach (var e in all)
             {
                 bool blocked = e.Blocked != null && e.Blocked();
                 if (blocked) count++;
-                if (query.Length>0 && e.Label.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0 &&
-                    e.Group.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0 &&
-                    (e.Search == null || e.Search.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)) continue;
-                if ((group == 0 || groups[group] == e.Group) && (!blockedOnly || blocked)) filtered.Add(e);
+                if (query.Length > 0 && e.Label.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    e.Group.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    (e.Search == null || e.Search.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)) continue;
+                if ((group == 0 || groups[group] == e.Group || (e.Alias != null && groups[group] == e.Alias)) &&
+                    (!blockedOnly || blocked)) filtered.Add(e);
             }
-            first = Mathf.Clamp(first,0,Math.Max(0,(filtered.Count-1)/Size*Size));
-            category.text = groups[group];
-            if (mode) mode.text = blockedOnly ? "Show all recordings" : "Blocked only  ("+count+")";
+            if (sounds)
+            {
+                category.Label = groups[group] == "All" ? "All sounds" : groups[group];
+                mode.Label = blockedOnly ? "Show all recordings" : "Blocked only (" + count + ")";
+                mode.Marked = blockedOnly;
+            }
+            else for (int i = 0; i < tabs.Count; i++) tabs[i].Marked = i == group;
+            ShowPage();
+        }
+
+        // Paging rebinds eight visible rows. Only the filter or block state
+        // changing requires a full scan of the library.
+        private void ShowPage()
+        {
+            if (filterDirty) { Draw(); return; }
+            int pages = Math.Max(1, (filtered.Count + Size - 1) / Size);
+            first = Mathf.Clamp(first, 0, (pages - 1) * Size);
             empty.enabled = filtered.Count == 0;
-            for (int i=0;i<Size;i++)
+            for (int i = 0; i < Size; i++)
             {
                 var row = rows[i];
-                var e = row.Model = first+i < filtered.Count ? filtered[first+i] : null;
+                var e = row.Model = first + i < filtered.Count ? filtered[first + i] : null;
                 if (row.Root.gameObject.activeSelf != (e != null)) row.Root.gameObject.SetActive(e != null);
                 if (e == null) continue;
                 row.Title.text = e.Label;
-                row.Category.text = e.Group;
+                row.Category.text = e.Alias == null ? e.Group :
+                    (group == 0 ? e.Group + " / " + e.Alias : groups[group]);
                 if (sounds)
                 {
                     bool blocked = e.Blocked();
-                    row.Toggle.text = blocked ? "Unblock" : "Block";
-                    row.Toggle.color = blocked ? Gold : Color.white;
+                    row.Toggle.Label = blocked ? "Unblock" : "Block";
+                    row.Toggle.Marked = blocked;
+                    row.Title.color = blocked ? Muted : White;
                 }
                 else
                 {
@@ -163,74 +198,40 @@ namespace CookiesShared
                     row.Icon.uvRect = e.Crop;
                 }
             }
-            summary.text = filtered.Count+" entries    /    Page "+(first/Size+1)+" of "+Math.Max(1,(filtered.Count+Size-1)/Size);
+            if (sounds) RefreshPlayback();
+            previousPage.gameObject.SetActive(pages > 1);
+            nextPage.gameObject.SetActive(pages > 1);
+            summary.text = filtered.Count + (filtered.Count == 1 ? (sounds ? " recording" : " design") : (sounds ? " recordings" : " designs")) +
+                "     /     Page " + (first / Size + 1) + " of " + pages;
         }
-
-        private void Filter(int delta) { group=(group+delta+groups.Count)%groups.Count;first=0;Draw(); }
-        private static RectTransform Rect(RectTransform parent,float x,float y,float w,float h)
+        private void Play(Entry entry)
         {
-            var node=(RectTransform)new GameObject("Cell",typeof(RectTransform)).transform;
-            node.SetParent(parent,false);
-            node.anchorMin=node.anchorMax=node.pivot=new Vector2(0,1);
-            node.anchoredPosition=new Vector2(x,-y);
-            node.sizeDelta=new Vector2(w,h);
-            return node;
+            if (entry == null) return;
+            if (playing == entry) { stop?.Invoke(); playing = null; }
+            else { entry.Hear?.Invoke(); playing = entry; }
+            RefreshPlayback();
         }
-        private static RectTransform Box(RectTransform parent,float x,float y,float w,float h,Color c)
+        private void RefreshPlayback()
         {
-            var node=Rect(parent,x,y,w,h);
-            node.gameObject.AddComponent<Image>().color=c;
-            return node;
-        }
-        private Text Label(RectTransform parent,float x,float y,float w,float h,string label,int size,Color c,TextAnchor align=TextAnchor.MiddleCenter)
-        {
-            var text=Rect(parent,x,y,w,h).gameObject.AddComponent<Text>();
-            text.font=font; text.fontSize=size; text.color=c; text.text=label;
-            text.alignment=align; text.supportRichText=false; text.raycastTarget=false;
-            text.resizeTextForBestFit=true; text.resizeTextMaxSize=size; text.resizeTextMinSize=11;
-            return text;
-        }
-        private Text Button(RectTransform parent,float x,float y,float w,float h,string title,Action action,bool accent=false)
-        {
-            var root=Box(parent,x,y,w,h,Color.white);
-            var button=root.gameObject.AddComponent<Button>();
-            button.targetGraphic=root.GetComponent<Image>();
-            var colors=button.colors;
-            colors.normalColor=accent?Gold:new Color(.21f,.26f,.33f);
-            colors.highlightedColor=accent?Color.white:new Color(.33f,.41f,.5f);
-            colors.selectedColor=colors.normalColor;
-            colors.pressedColor=new Color(.47f,.55f,.63f);
-            colors.fadeDuration=.06f;
-            button.colors=colors;
-            button.onClick.AddListener(() =>
+            bool visible = false;
+            foreach (var row in rows)
             {
-                try { action(); }
-                catch (Exception error) { ClientRuntime.WarnOnce("Gallery action unavailable.", error); }
-            });
-            return Label(root,3,0,w-6,h,title,19,accent?Ink:Color.white);
+                bool live = playing != null && playing == row.Model;
+                visible |= live;
+                row.Play.Label = live ? "Stop" : "Play";
+                row.Play.Marked = live;
+            }
+            if (!visible && playing != null) { stop?.Invoke(); playing = null; }
         }
+        private void Filter(int delta) { group = (group + delta + groups.Count) % groups.Count; first = 0; Draw(); }
         private void Update()
         {
-            if (fromPause && (!opener || opener != ClientRuntime.Local ||
-                !opener.quickMenuManager || !opener.quickMenuManager.isMenuOpen))
-            {
-                Close();
-                return;
-            }
-            if (Keyboard.current == null || !Keyboard.current.escapeKey.wasPressedThisFrame) return;
-            if (search && search.isFocused) search.DeactivateInputField();
-            else Close();
+            if (LostOwner) { Close(); return; }
+            if (filterDirty) Draw();
+            KeepFocus(back);
+            if (playing != null && running != null && !running()) { playing = null; RefreshPlayback(); }
+            if (Escape()) Close();
         }
         internal static void Dismiss() { if (active) active.Close(); }
-        private void Close()
-        {
-            if (active == this) active = null;
-            var stop = onClose;
-            onClose = null;
-            gameObject.SetActive(false);
-            Destroy(gameObject);
-            stop?.Invoke();
-        }
-        private void OnDestroy() { if (active==this) active=null; onClose?.Invoke(); }
     }
 }

@@ -31,7 +31,9 @@ Watch how tiny the Nutcracker gets when you pick him up. 😭
 
 Both flashlight types get a **1% chance** to turn gold! Look for the warm beam and tiny flecks of gold. Same brightness, range & battery life. Turn off **Beam dust** under **Golden lights** if you like.
 
-Open **LethalConfig → CookiesScraps → Appearance → Open gallery** to see every design. **Performance mode** cuts down on distant sparkles, beam particles and tiny details on faraway statues.
+Open **LethalConfig → CookiesScraps → Open settings** for the new in-game menu! Hit **Open gallery** to check out the designs, then **Back** to pick your favorites. Hit **Confirm changes** when you're done.
+
+**Performance mode** cuts down on distant sparkles, beam particles and tiny details on faraway statues.
 
 ## ✨ IS THAT A GOLDEN SIGN??
 
@@ -59,7 +61,9 @@ BONK! 🔔 Land a killing blow and watch them turn to shiny gold! The statue fal
 - No extra damage to crewmates. The one-hit bonus is for enemies only.
 - Hosting with CookiesScraps? The golden body stays full-size where it falls. Pick it up and watch it shrink into your hand! It stays small when you put it down. Your hotbar shows the statue too. 🏆
 - Keep it on your ship or sell it at the Company for **$150** before the buying rate. One statue per enemy. Your crewmates still need a proper rescue! 🫡
-- Saw the kill? Your mod matches the statue to the nearby drop. Missed it or joined late? You'll see a regular gold bar. Either way you can grab it & sell it!
+- Joined late and your friend's trophy collection looks like a pile of gold bars?? 👀 Update CookiesScraps on **both sides** and leave **Golden signs → Sync statues on join** enabled. It’s on by default. Rejoin to see the poses the host saved!
+- Got two Hoarding Bugs? Each one gets its own hotbar icon based on the pose it froze in. 🏆
+- You can still join without the mod! Vanilla players see regular gold bars. If either side turns sync off, guests can still see statues from kills they witnessed. You can pick up & sell the loot either way.
 - The scanner can show **$0** on a new drop if you aren't hosting. The Company still pays the host’s price at the current buying rate.
 - Under **LethalConfig → CookiesScraps → Golden signs**, turn off **Host sellable statues** to keep the big statues for the round, or change **Statue value** for future drops. No statue drops in challenge saves or on vanilla hosts.
 - The bees and locusts get their own little golden swarm. 🐝
@@ -69,7 +73,7 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 ---
 
-# 👇 Currently added 👇 [1.3.16]
+# 👇 Currently added 👇 [1.3.17]
 
 ## 🛑 Stop Signs
 

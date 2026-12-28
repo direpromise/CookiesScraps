@@ -17,12 +17,36 @@ namespace CookiesScraps
     {
         private const string Key = "ChocolateCookies.CookiesScraps.Trophies.v1";
         private static bool installed, warned, saveHook, loadHook, capturing;
-        private static int saveIndex, loadIndex;
+        private static int saveIndex, loadIndex, generation;
+        internal static void CancelPending()
+        {
+            generation++;
+            candidates.Clear();
+            giftBars.Clear();
+            tooManyGiftsUntil = 0;
+        }
 
-        internal static void Install(Harmony harmony)
+        private static float tooManyGiftsUntil;
+        private static bool giftObserver;
+        private static readonly Dictionary<ulong, float> giftBars = new Dictionary<ulong, float>();
+        private static readonly List<Candidate> candidates = new List<Candidate>();
+        private sealed class Candidate
+        {
+            internal GoldStatue Cast;
+            internal GrabbableObject Bar;
+            internal ulong Id;
+            internal bool Ambiguous;
+        }
+
+        internal static void Install(Harmony harmony, BepInEx.Logging.ManualLogSource logger)
         {
             harmony.PatchAll(typeof(TrophyService));
+            // Observe the existing vanilla notification. Never send one or modify its arguments.
+            giftObserver = ClientRuntime.Hook(harmony, logger, typeof(GiftBoxItem), "OpenGiftBoxClientRpc",
+                typeof(TrophyService), nameof(GiftOpened), signature: new[] { typeof(NetworkObjectReference), typeof(int), typeof(Vector3) });
             installed = true;
+            ClientRuntime.Hook(harmony, logger, typeof(StartOfRound), "Start",
+                typeof(TrophySync), nameof(TrophySync.Begin), signature: Type.EmptyTypes);
         }
 
         internal static void Uninstall()
@@ -41,11 +65,12 @@ namespace CookiesScraps
         internal static void Schedule(GoldStatue statue, byte[] pose, Vector3 origin)
         {
             var round = StartOfRound.Instance;
-            if (!installed || !round || !CookiesScrapsBase.NormalHost || !statue || pose == null) return;
-            round.StartCoroutine(Drop(round, origin, statue, pose, CookiesScrapsBase.StatueValue.Value));
+            if (!installed || !round || !CookiesScrapsBase.NormalHost || round.shipIsLeaving ||
+                !CookiesScrapsBase.SellStatues.Value) return;
+            round.StartCoroutine(Drop(round, origin, statue, pose, CookiesScrapsBase.StatueValue.Value, generation));
         }
 
-        private static IEnumerator Drop(StartOfRound round, Vector3 origin, GoldStatue statue, byte[] data, int value)
+        private static IEnumerator Drop(StartOfRound round, Vector3 origin, GoldStatue statue, byte[] data, int value, int session)
         {
             // Scheduled only once, after the server confirms death.
             yield return null;
@@ -54,10 +79,12 @@ namespace CookiesScraps
             float deadline = Time.time + 5f;
             while (statue && statue.gameObject.activeInHierarchy && !statue.Landed && Time.time < deadline)
             {
-                if (!round || !round.IsSpawned || round.shipIsLeaving || !installed) yield break;
+                if (session != generation || !round || !round.IsSpawned || round.shipIsLeaving || !installed) yield break;
                 yield return null;
             }
-            if (!statue || !round || round != StartOfRound.Instance || !round.IsServer || !round.IsSpawned ||
+            // A cosmetic cast can be retired before landing. Its absence never
+            // authorizes a new reward and never cancels an already confirmed one.
+            if (session != generation || !round || round != StartOfRound.Instance || !round.IsServer || !round.IsSpawned ||
                 !round.allItemsList || round.allItemsList.itemsList == null || round.shipIsLeaving ||
                 !CookiesScrapsBase.NormalHost || !CookiesScrapsBase.SellStatues.Value || !installed) yield break;
             try
@@ -70,7 +97,7 @@ namespace CookiesScraps
                     var pos = origin + Vector3.up * .06f;
                     int mask = round.collidersAndRoomMaskAndDefault;
                     bool grounded = Physics.Raycast(pos, Vector3.down, out var hit, 16, mask, QueryTriggerInteraction.Ignore);
-                    var body = statue.Body;
+                    var body = statue ? statue.Body : null;
                     if (body && statue.Landed)
                     {
                         var at = body.worldCenterOfMass;
@@ -86,8 +113,9 @@ namespace CookiesScraps
                             grounded = true;
                         }
                     }
-                    if (grounded) pos = hit.point + Vector3.up * .25f;
-                    bool ship = grounded && hit.transform && round.elevatorTransform && round.shipBounds &&
+                    if (!grounded || !round.propsContainer) yield break;
+                    pos = hit.point + Vector3.up * .25f;
+                    bool ship = hit.transform && round.elevatorTransform && round.shipBounds &&
                         hit.transform.IsChildOf(round.elevatorTransform) &&
                         round.shipBounds.bounds.Contains(pos);
                     var go = Object.Instantiate(type.spawnPrefab, pos, Quaternion.identity,
@@ -101,14 +129,15 @@ namespace CookiesScraps
                         item.NetworkObject.Spawn(true);
                     }
                     catch { if (!item || !item.IsSpawned) Object.Destroy(go); throw; }
-                    Attach(item, data, statue);
+                    if (data != null) Attach(item, data, statue);
+                    else if (statue) statue.Condense();
                     break;
                 }
             }
             catch (Exception e) { Warn(e); }
         }
 
-        private static bool Bar(GrabbableObject item) => item && item.itemProperties && item.itemProperties.name == "GoldBar";
+        internal static bool Bar(GrabbableObject item) => item && item.itemProperties && item.itemProperties.name == "GoldBar";
 
         internal static void Attach(GrabbableObject item, byte[] data, GoldStatue cast)
         {
@@ -124,14 +153,66 @@ namespace CookiesScraps
             catch (Exception ex) { Warn(ex); }
         }
 
-        // Guests can decorate a witnessed drop. The game's price and pickup stay authoritative.
+        private static void GiftOpened(GiftBoxItem __instance, NetworkObjectReference __0)
+        {
+            if (!installed || !__instance || __instance.IsServer || !StartOfRound.Instance) return;
+            // The gift notification can arrive before Start. Bound the cache
+            // even during a burst and favor leaving ambiguous bars unchanged.
+            float now = Time.realtimeSinceStartup;
+            if (giftBars.Count >= 128)
+            {
+                float last = now;
+                foreach (var expiry in giftBars.Values) last = Mathf.Max(last, expiry);
+                tooManyGiftsUntil = last;
+                giftBars.Clear();
+            }
+            giftBars[__0.NetworkObjectId] = now + 8f;
+        }
+
+        private static bool FromGift(ulong id)
+        {
+            float now = Time.realtimeSinceStartup;
+            return now < tooManyGiftsUntil || (giftBars.TryGetValue(id, out var until) && until > now);
+        }
+
+        // A guest can only decorate a witnessed drop. Leave unrecognized or
+        // ambiguous loot untouched, including a gift opened beside a kill.
         internal static void ObserveBar(GrabbableObject item)
         {
             var round = StartOfRound.Instance;
-            if (!installed || !item || !item.IsSpawned || item.IsServer || !round || round.isChallengeFile ||
-                !CookiesScrapsBase.Statues.Value || item.TryGetComponent<TrophyItem>(out _)) return;
-            var cast = round.inShipPhase || item.isHeld || item.isPocketed ? null : Midas.FindDrop(item.transform.position);
-            if (cast) Attach(item, cast.TakePose(), cast);
+            if (!installed || !giftObserver || !item || !item.IsSpawned || item.IsServer || !round ||
+                round.isChallengeFile || round.inShipPhase || item.isHeld || item.isPocketed ||
+                !CookiesScrapsBase.Statues.Value || item.TryGetComponent<TrophyItem>(out _) ||
+                FromGift(item.NetworkObjectId)) return;
+            var cast = Midas.FindDrop(item.transform.position);
+            if (!cast) return;
+            var candidate = new Candidate { Cast = cast, Bar = item, Id = item.NetworkObjectId };
+            candidates.Add(candidate);
+            try { round.StartCoroutine(MatchBar(round, candidate, generation)); }
+            catch { candidates.Remove(candidate); throw; }
+        }
+
+        private static IEnumerator MatchBar(StartOfRound round, Candidate candidate, int session)
+        {
+            try
+            {
+                yield return new WaitForSecondsRealtime(.18f);
+                if (session != generation || !round || round != StartOfRound.Instance || round.inShipPhase ||
+                    round.isChallengeFile || !installed || !CookiesScrapsBase.Statues.Value) yield break;
+                var bar = candidate.Bar;
+                var cast = candidate.Cast;
+                if (!cast || !Bar(bar) || bar.IsServer || !bar.IsSpawned || bar.NetworkObjectId != candidate.Id ||
+                    FromGift(candidate.Id) || candidate.Ambiguous || bar.TryGetComponent<TrophyItem>(out _)) yield break;
+                foreach (var other in candidates)
+                {
+                    if (other == candidate || other.Cast != cast || FromGift(other.Id)) continue;
+                    candidate.Ambiguous = other.Ambiguous = true;
+                }
+                if (candidate.Ambiguous) yield break;
+                try { Attach(bar, cast.TakePose(), cast); }
+                catch (Exception e) { Warn(e); }
+            }
+            finally { candidates.Remove(candidate); }
         }
 
         [HarmonyTranspiler, HarmonyPatch(typeof(GameNetworkManager), "SaveItemsInShip")]
@@ -191,7 +272,7 @@ namespace CookiesScraps
         private static readonly List<byte[]> poses = new List<byte[]>();
         private static int[] loaded;
         private static int cursor;
-        private const int MaxRecords = 1024;
+        internal const int MaxRecords = 1024;
 
         [HarmonyPrefix, HarmonyPatch(typeof(GameNetworkManager), "SaveItemsInShip")]
         private static void StartSave(GameNetworkManager __instance)
@@ -311,8 +392,10 @@ namespace CookiesScraps
         [HarmonyPostfix, HarmonyPatch(typeof(StartOfRound), "OnDestroy")]
         private static void Clear()
         {
+            TrophySync.End();
             EndLoad();
             stamps.Clear();
+            CancelPending();
             capturing = warned = false;
             TrophyPose.Clear();
         }

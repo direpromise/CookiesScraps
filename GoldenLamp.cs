@@ -148,7 +148,7 @@ namespace CookiesScraps
                 }
             }
             entries.Add(VariantHotbar.Preview("Golden Shotgun","Golden",gunPreview));
-            CollectionPanel.Open("CookiesScraps   /   Designs",entries);
+            CollectionPanel.Open("SCRAP DESIGNS",entries);
         }
         internal static void ResetLights()
         {

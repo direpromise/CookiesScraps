@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="Shared\Cookies.props" />
   <PropertyGroup>
-    <Version>1.3.16</Version>
+    <Version>1.3.17</Version>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Shared\CollectionPanel.cs" Link="CollectionPanel.cs" />
@@ -10,6 +10,7 @@
     <Compile Include="Shared\SalePatch.cs" Link="SalePatch.cs" />
     <Compile Include="Shared\GlintGeometry.cs" Link="GlintGeometry.cs" />
     <Compile Include="Shared\VariantStamp.cs" Link="VariantStamp.cs" />
+    <Compile Include="TrophySync.cs" />
     <EmbeddedResource Include="Pack-a-Punch-layer.wav" LogicalName="Pack-a-Punch-layer.wav" />
     <EmbeddedResource Include="Midas.pcm" LogicalName="Midas.pcm" />
     <EmbeddedResource Include="hotbar.png" LogicalName="hotbar.png" />

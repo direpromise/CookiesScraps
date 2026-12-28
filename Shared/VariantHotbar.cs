@@ -52,6 +52,32 @@ namespace CookiesShared
             return icon && (ReferenceEquals(icon, loading) || ReferenceEquals(icon, rendering));
         }
 
+        // Give network spawn and RuntimeIcons independent deadlines. Check
+        // the common case each frame, then back off only the delayed items.
+        internal static System.Collections.IEnumerator WaitForAppearance(GrabbableObject item)
+        {
+            var owner = StartOfRound.Instance;
+            float start = Time.realtimeSinceStartup;
+            WaitForSecondsRealtime slow = null;
+            while (item && !item.IsSpawned)
+            {
+                if (!ReferenceEquals(owner, StartOfRound.Instance) && !ReferenceEquals(owner, null)) yield break;
+                float elapsed = Time.realtimeSinceStartup - start;
+                if (elapsed >= 30f) yield break;
+                if (elapsed > .5f && slow == null) slow = new WaitForSecondsRealtime(.15f);
+                yield return slow;
+            }
+            start = Time.realtimeSinceStartup;
+            while (item && item.IsSpawned && TakingPhoto(item.itemProperties))
+            {
+                float elapsed = Time.realtimeSinceStartup - start;
+                // Loading sprites can remain assigned if a third-party camera stops.
+                if (elapsed >= 15f) yield break;
+                if (elapsed > .5f && slow == null) slow = new WaitForSecondsRealtime(.15f);
+                yield return slow;
+            }
+        }
+
         private static readonly Dictionary<Item, bool> poses = new Dictionary<Item, bool>();
 
         // BetterRotations is a data pack. Query the winning override once per item
@@ -149,7 +175,22 @@ namespace CookiesShared
             return e;
         }
 
-        private static readonly Dictionary<Texture,Texture2D> pictures = new Dictionary<Texture,Texture2D>();
+        private static readonly Dictionary<(Mesh, Texture, string, bool), Texture2D> pictures =
+            new Dictionary<(Mesh, Texture, string, bool), Texture2D>();
+
+        // Gallery and HUD share a render only for identical geometry and rotation.
+        private static Texture2D Picture(Mesh mesh, Texture map, string type, bool rotated)
+        {
+            var key = (mesh, map, type, rotated);
+            if (!pictures.TryGetValue(key, out var result))
+            {
+                try { result = IconRenderer.Draw(mesh, map, type, map.name == "Cookies gold foil", rotated); }
+                catch (Exception e) { Warn(e); }
+                pictures[key] = result;
+            }
+            return result;
+        }
+
         private static readonly Dictionary<string, GameObject> prefabs = new Dictionary<string, GameObject>();
         private static int indexedFrame = -1;
         internal static GameObject Prefab(string name)
@@ -176,12 +217,7 @@ namespace CookiesShared
             {
                 card.Prepare = null;
                 if (!filter || !filter.sharedMesh || !map) return;
-                if (!pictures.TryGetValue(map,out var tex))
-                {
-                    try { tex=IconRenderer.Draw(filter.sharedMesh,map,type,map.name=="Cookies gold foil"); }
-                    catch (Exception e) { Warn(e); }
-                    pictures[map]=tex;
-                }
+                var tex = Picture(filter.sharedMesh, map, type, false);
                 if (tex) card.Map=tex;
             };
             return entry;
@@ -351,17 +387,9 @@ namespace CookiesShared
         {
             var mesh = model(item);
             if (!mesh) return null;
-            var tex = IconRenderer.Draw(mesh, map, type, map.name == "Cookies gold foil", rotated);
-            try
-            {
-                return Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(.5f, .5f),
-                    100f, 0, SpriteMeshType.FullRect);
-            }
-            catch
-            {
-                Object.Destroy(tex);
-                throw;
-            }
+            var tex = Picture(mesh, map, type, rotated);
+            return tex ? Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(.5f, .5f),
+                100f, 0, SpriteMeshType.FullRect) : null;
         }
 
         internal static void Uninstall()
@@ -386,20 +414,33 @@ namespace CookiesShared
             cells.Clear();
         }
 
+        // A statue's sprite and texture belong to that single pickup.
+        internal static void ReleasePrivateIcon(Sprite sprite)
+        {
+            if (!sprite) return;
+            owned.Remove(sprite);
+            if (sprite.texture) Object.Destroy(sprite.texture);
+            Object.Destroy(sprite);
+        }
+
         internal static void ClearSession()
         {
             CollectionPanel.Dismiss();
             prefabs.Clear();
             indexedFrame = -1;
-            foreach (var tex in pictures.Values) if (tex) UnityEngine.Object.Destroy(tex);
-            pictures.Clear();
+
             warned = false;
+            var textures = new HashSet<Texture2D>(pictures.Values);
             foreach (var sprite in owned)
             {
                 if (!sprite) continue;
-                if (sprite.texture != atlas && sprite.texture != rotatedAtlas) Object.Destroy(sprite.texture);
+                // Non-atlas special icons (statues and guns) own their textures.
+                var tex = sprite.texture;
+                if (tex && tex != atlas && tex != rotatedAtlas) textures.Add(tex);
                 Object.Destroy(sprite);
             }
+            foreach (var tex in textures) if (tex) Object.Destroy(tex);
+            pictures.Clear();
             poses.Clear();
             icons.Clear();
             owned.Clear();

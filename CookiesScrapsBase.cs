@@ -16,13 +16,13 @@ namespace CookiesScraps
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.16";
+        internal const string Version = "1.3.17";
 
         private static readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
         internal static ConfigEntry<bool> ShowNames, HostBonus, OneHit;
         internal static ConfigEntry<int> Multiplier;
-        internal static ConfigEntry<bool> Statues, SellStatues, Tracers;
+        internal static ConfigEntry<bool> Statues, SellStatues, SyncStatues, Tracers;
         internal static ConfigEntry<int> StatueValue;
         internal static ConfigEntry<float> TracerDuration, ShotgunLayerVolume;
         internal static ConfigEntry<bool> Performance, Dust, ReloadSpark;
@@ -72,10 +72,12 @@ namespace CookiesScraps
                 "On regular saves, the host can finish enemies the game allows to die or be removed. Protected enemies and players take normal damage.");
             Statues = Config.Bind("Golden signs", "Midas statues", true,
                 "Show full-size gold victims that shrink into your hand on pickup. Turning this off shows standard gold bars for sellable statues.");
+            SyncStatues = Config.Bind("Golden signs", "Sync statues on join", true,
+                "Next lobby. Share saved statue poses with joining CookiesScraps players and request them when joining. Both sides must enable this. Other players see regular gold bars.");
             SellStatues = Config.Bind("Golden signs", "Host sellable statues", true,
                 "While hosting, drop one collectible gold statue per enemy killed with a golden sign or shotgun. Crew bodies stay recoverable. Excludes challenge files.");
             StatueValue = Config.Bind("Golden signs", "Statue value", 150, new ConfigDescription(
-                "Base price when hosting. Match the host's setting to see the same estimate on fresh statues before the game syncs prices.",
+                "Base price before the Company buying rate. Guests may see $0 until the game supplies a value. Only the host sets the payout.",
                 new AcceptableValueRange<int>(1, 1000)));
             Impact = Config.Bind("Golden signs", "Midas impact volume", .75f, new ConfigDescription(
                 "Local volume of the gold transformation sound for golden signs and shotguns. Set to zero for silence.", new AcceptableValueRange<float>(0f, 1f)));
@@ -87,7 +89,7 @@ namespace CookiesScraps
             ShotgunLayerVolume = Config.Bind("Golden shotgun", "Pack-a-Punch volume", 1.4f, new ConfigDescription(
                 "Local volume of the built-in Pack-a-Punch effect on golden shots. Set to zero to hear only the original shotgun blast.",
                 new AcceptableValueRange<float>(0f, 2f)));
-            var controls = new List<ConfigEntryBase> { preset, icons, stable, ShowNames, Glitter, HostBonus, Multiplier, OneHit, Statues, Impact, SellStatues, StatueValue, Tracers, TracerDuration, ShotgunLayerVolume, Performance, Dust, ReloadSpark, ReloadVolume };
+            var controls = new List<ConfigEntryBase> { preset, icons, stable, ShowNames, Glitter, HostBonus, Multiplier, OneHit, Statues, SyncStatues, Impact, SellStatues, StatueValue, Tracers, TracerDuration, ShotgunLayerVolume, Performance, Dust, ReloadSpark, ReloadVolume };
             AddGroup("StopSign", "Stop signs", "StopSignTex", controls);
             AddGroup("YieldSign", "Yield signs", "YieldSignTex", controls);
             AddGroup("Flashlight", "Flashlights", "TinyFlashlightTex", controls);
@@ -117,7 +119,7 @@ namespace CookiesScraps
                 ShotgunSound.Load(Logger);
                 try { Midas.Install(harmony, Logger); }
                 catch (Exception ex) { Logger.LogWarning("Statue hooks unavailable. " + ex.Message); }
-                try { TrophyService.Install(harmony); }
+                try { TrophyService.Install(harmony, Logger); }
                 catch (Exception ex) { Logger.LogWarning("Statue pickups unavailable. " + ex.Message); }
                 try { harmony.PatchAll(typeof(SignStrikes)); }
                 catch (Exception ex) { Logger.LogWarning("Golden hits unavailable. " + ex.Message); }
