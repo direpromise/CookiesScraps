@@ -1,3 +1,11 @@
+# 1.3.18
+
+- 🍕 Replaced the Starburst Sign with the **Pizza Sign**, a 3D slice with melted cheese, pepperoni & a toasted crust.
+- 🍦 **Scoop**, **Scoop Pro**, **Jack** and **Jack Pro** replace BeamLight, Sunset and their Pro versions.
+- 🎃 Both Jack faces light up when you switch them on and go dark when the battery runs out. The beam, range and battery life stay the same.
+- Updated the gallery, hotbar icons and RuntimeIcons Better Rotations angles for all five designs.
+- Saved **Cookie and Sunset** presets now use **Cookie and Yeet**. **Kirby and BeamLight** becomes **Kirby and Pizza**. Both presets leave ordinary flashlights vanilla.
+
 # 1.3.17
 
 - Joined late? **Sync statues on join** brings back the poses saved by the host, even after reloading the ship. Both players need this version with sync enabled. Vanilla players still see gold bars.

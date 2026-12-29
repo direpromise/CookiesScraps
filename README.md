@@ -6,6 +6,8 @@
 
 Ever wanted to smack a Thumper with a giant cookie?? Now you can! 🍪
 
+More of a pizza person? Grab a Yield Sign and hope you get a slice of pepperoni. 🍕
+
 Have an idea for a sign or flashlight? Come show me in our Discord server!
 
 [![Ko-fi](https://img.shields.io/badge/Support-0%2C%20209%2C%200?style=for-the-badge&logo=kofi&logoColor=%23fc8803&link=https%3A%2F%2Fko-fi.com%2Fccchocolatecookies)](https://ko-fi.com/ccchocolatecookies)
@@ -27,11 +29,17 @@ Watch how tiny the Nutcracker gets when you pick him up. 😭
 | :---: | :---: | :---: |
 | ![A close look at the pixel cookie on the floor of the ship](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/cookie.webp) | ![Golden tracers hitting a Hoarding Bug](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/shotgun.webp) | ![A golden Yield Sign turns a Nutcracker into a statue you can pick up](https://raw.githubusercontent.com/direpromise/CookiesScraps/main/media/midas.webp) |
 
+## 🍦 WHO LEFT ICE CREAM IN THE FLASHLIGHT CHARGER??
+
+**Scoop** comes with sprinkles. **Scoop Pro** gets mint, fudge & a cherry on top! 🍒
+
+Found a pumpkin instead? Switch on **Jack** or **Jack Pro** and watch the face light up like a candle. 🎃 Pass it to a friend while it's on and you'll still see it glow!
+
+Open **LethalConfig → CookiesScraps → Open settings** and hit **Open gallery** to see the new designs. Pick a preset under **Appearance** and hit **Confirm changes** to try it on the ship.
+
 ## 🔦 IS YOUR FLASHLIGHT GOLD TOO??
 
 Both flashlight types get a **1% chance** to turn gold! Look for the warm beam and tiny flecks of gold. Same brightness, range & battery life. Turn off **Beam dust** under **Golden lights** if you like.
-
-Open **LethalConfig → CookiesScraps → Open settings** for the new in-game menu! Hit **Open gallery** to check out the designs, then **Back** to pick your favorites. Hit **Confirm changes** when you're done.
 
 **Performance mode** cuts down on distant sparkles, beam particles and tiny details on faraway statues.
 
@@ -73,7 +81,7 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 ---
 
-# 👇 Currently added 👇 [1.3.17]
+# 👇 Currently added 👇 [1.3.18]
 
 ## 🛑 Stop Signs
 
@@ -83,7 +91,7 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 ## ⚠️ Yield Signs
 
-- Starburst Sign 💥
+- Pizza Sign 🍕 A thick slice with melted cheese, pepperoni & a toasted crust!
 - Yeet Sign 💨
 - Golden Yield Sign ✨
 
@@ -93,23 +101,25 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 ## 🔦 Flashlights
 
+- Scoop 🍦 Strawberry ice cream with sprinkles on a waffle cone!
+- Jack 🎃 A little jack-o'-lantern with a bright green grip.
 - Golden Flashlight ✨
-- BeamLight 💡
-- Sunset 🌅
 
 ## 🔋 Pro-Flashlights
 
+- Scoop Pro 🍒 An extra scoop of mint, chocolate fudge and a cherry.
+- Jack Pro 🎃 A wicked grin and a bright yellow grip.
 - Golden Pro-flashlight ✨
-- BeamLight Pro 💡
-- Sunset Pro 🌅
+
+All four designs keep the original flashlight's beam, range & battery life. Your hotbar icon matches the one you're carrying!
 
 # 🎲 Want more cookies??
 
-Open **LethalConfig → CookiesScraps → Appearance** and try **Cookie and Sunset**! You'll get the Cookie Sign, Yeet Sign and both Sunset flashlights. Pick **Kirby and BeamLight** for the other four.
+Try **Flashlights only** for a chance at Scoop or Jack on every ordinary flashlight! 🔦
 
-Golden variants get their own roll in every preset. **My chances** starts at **50%** per item type. Set a slider to **100%** to always get a custom skin or **0%** for original designs on ordinary items. You can also pick **All skins**, **Signs only**, **Flashlights only** or **Originals**. Switch back to **My chances** whenever you want your sliders back!
+Golden variants get their own roll in every preset. **My chances** starts at **50%** for each sign and flashlight type. Set a slider to **100%** to always get a custom skin or **0%** to keep ordinary items vanilla. You can also pick **All skins**, **Signs only** or **Originals**. Switch back to **My chances** whenever you want your sliders back!
 
-Apply a preset while you're on the ship and watch the signs, flashlights & hotbar icons change. You can toggle the icons and sign names separately.
+Try **Cookie and Yeet** or **Kirby and Pizza** for a matching pair of signs with ordinary flashlights left vanilla. 🍕 Change presets on the ship and watch the models & hotbar icons change. You can toggle the icons and sign names separately.
 
 # 👥 Playing with friends?
 
@@ -132,6 +142,8 @@ Put your PNG and a JSON file in the `scraps` folder. Match the original item's U
 ```
 
 The available types are `StopSign`, `YieldSign`, `Flashlight` and `ProFlashlight`. Use a plain filename. Weight defaults to 1 and can range from 1 to 1,000. Weights only compare designs of the same type. The loader accepts up to 256 designs per type and reads files in ordinal filename order. Use the same filenames and JSON order on every modded client. Restart after changing files.
+
+Adding a flashlight skin? Give it its own JSON file so updates leave it alone. Custom textures use the original flashlight mesh.
 
 The old material field is ignored. CookiesScraps uses the original game shader and matches the stock texture name, so another mod replacing the same material may take priority.
 

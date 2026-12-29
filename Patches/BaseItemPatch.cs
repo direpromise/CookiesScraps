@@ -19,6 +19,8 @@ namespace CookiesScraps
                 nameof(AfterValue), signature: new[] { typeof(int) });
             ClientRuntime.Hook(harmony, log, typeof(GrabbableObject), "EquipItem", typeof(BaseItemPatch),
                 nameof(AfterEquip), signature: System.Type.EmptyTypes);
+            ClientRuntime.Hook(harmony, log, typeof(FlashlightItem), "SwitchFlashlight", typeof(BaseItemPatch),
+                nameof(AfterSwitch), signature: new[] { typeof(bool) });
         }
 
 
@@ -86,6 +88,16 @@ namespace CookiesScraps
             catch (System.Exception e) { ClientRuntime.WarnOnce("Skipping scrap refresh.", e); }
         }
 
+        private static void AfterSwitch(FlashlightItem __instance)
+        {
+            try
+            {
+                if (__instance && views.TryGetValue(__instance, out var skin) && skin)
+                    skin.UpdateCarving();
+            }
+            catch (System.Exception e) { ClientRuntime.WarnOnce("Could not update Jack's glow.", e); }
+        }
+
         internal static void Refresh(GrabbableObject item)
         {
             if (item && views.TryGetValue(item, out var skin) && skin) skin.Refresh();
@@ -99,7 +111,8 @@ namespace CookiesScraps
         private GrabbableObject item;
         private SkinGroup group;
         internal Texture IconMap => current?.Map;
-        internal Mesh Model { get; private set; }
+        private MeshFilter model;
+        internal Mesh Model => model ? model.sharedMesh : null;
         private Skin current, lastForced;
         private ScanNodeProperties scan;
         private string originalName, appliedName;
@@ -151,7 +164,7 @@ namespace CookiesScraps
                     if (map && map.name == group.OriginalMap)
                     {
                         renderer.TryGetComponent<MeshFilter>(out var filter);
-                        if (!Model && filter) Model = filter.sharedMesh;
+                        if (!model && filter && filter.sharedMesh) model = filter;
                         surfaces.Add(new Surface(renderer, i, filter, map));
                     }
                 }
@@ -199,12 +212,20 @@ namespace CookiesScraps
             if (surfaces.Count == 0)
                 return;
             foreach (var surface in surfaces)
-                surface.Apply(next);
+                surface.Apply(next, item.isBeingUsed);
             if (GoldenLamp.Special(next) && item is FlashlightItem light && !light.TryGetComponent<GoldenLamp>(out _))
                 light.gameObject.AddComponent<GoldenLamp>().Bind(light);
             current = next;
             VariantHotbar.Refresh(item);
             UpdateName(names);
+        }
+
+        // Remote flashlights can use helmet lighting with their physical bulb disabled.
+        internal void UpdateCarving()
+        {
+            if (surfaces == null) return;
+            foreach (var surface in surfaces)
+                surface.UpdateCarving(item.isBeingUsed);
         }
 
         private void UpdateName(bool names)
@@ -239,7 +260,7 @@ namespace CookiesScraps
             if (current != null)
             {
                 foreach (var surface in surfaces)
-                    surface.Apply(null);
+                    surface.Apply(null, false);
                 UpdateName(false);
             }
             Destroy(this);
@@ -253,35 +274,35 @@ namespace CookiesScraps
             // Unity copies a block on assignment, so the scratch block can be reused.
             private static readonly MaterialPropertyBlock Block = new MaterialPropertyBlock();
             private Texture2D applied;
-            private bool goldApplied;
-
+            private bool customFinish;
 
             private SignGlitter glitter;
             private readonly MeshFilter filter;
             private readonly Texture source;
-            private MeshFilter modelFilter;
-            private Mesh originalMesh;
+            private Mesh originalMesh, installedMesh;
+            private Material originalShell, jack;
+            private static readonly int Emission = Shader.PropertyToID("_EmissiveColor");
+            private static readonly Color Ember = new Color(1.6f, 1.23f, .56f);
 
-            // A cookie preset can be turned off or swapped while the item is held.
-            // Only restore a mesh if our own replacement is still installed.
-            private bool SetCookieModel(bool enable)
+            // Change only this renderer. The prefab, collider, grip and swing stay vanilla.
+            private bool SetModel(Mesh replacement)
             {
-                if (modelFilter)
+                if (installedMesh)
                 {
-                    bool ours = modelFilter.sharedMesh == CookieSignMesh.Model;
-                    if (enable && ours) return true;
-                    if (ours) modelFilter.sharedMesh = originalMesh;
-                    originalMesh = null;
-                    modelFilter = null;
+                    if (filter && filter.sharedMesh == installedMesh)
+                    {
+                        if (installedMesh == replacement) return true;
+                        filter.sharedMesh = originalMesh;
+                    }
+                    originalMesh = installedMesh = null;
                 }
-                if (!enable) return true;
+                if (!replacement) return true;
                 if (slot != 0 || !filter) return false;
                 var mesh = filter.sharedMesh;
-                if (!mesh || mesh.subMeshCount != 1) return false;
-                var cookie = CookieSignMesh.Model;
+                if (!mesh || mesh.subMeshCount != replacement.subMeshCount) return false;
                 originalMesh = mesh;
-                modelFilter = filter;
-                filter.sharedMesh = cookie;
+                installedMesh = replacement;
+                filter.sharedMesh = replacement;
                 return true;
             }
 
@@ -293,18 +314,38 @@ namespace CookiesScraps
                 this.source = source;
             }
 
-            internal void Apply(Skin skin)
+            internal void UpdateCarving(bool on)
+            {
+                if (!jack || !renderer) return;
+                renderer.GetPropertyBlock(Block, slot);
+                if (Block.GetTexture(BaseMap) != applied) return;
+                Block.SetColor(Emission, on ? Ember : Color.black);
+                renderer.SetPropertyBlock(Block, slot);
+            }
+
+            internal void Apply(Skin skin, bool on)
             {
                 if (!renderer)
                     return;
-                var cookie = skin != null && skin.Type == "StopSign" && skin.Map == CookieSignMesh.Art;
-                if ((cookie || modelFilter) && !SetCookieModel(cookie))
+                bool cookie = skin != null && skin.Type == "StopSign" && skin.Map && skin.Map == CookieSignMesh.Art;
+                bool pizza = skin != null && skin.Type == "YieldSign" && skin.Map && skin.Map == PizzaSignMesh.Art;
+                var housing = FlashlightMesh.For(skin);
+                // The regular light's separate wrist strap shares its housing texture.
+                if (!SetModel(cookie ? CookieSignMesh.Model : pizza ? PizzaSignMesh.Model : housing?.Model))
+                {
+                    if (!applied) return;
                     skin = null;
+                }
                 bool lamp = GoldenLamp.Special(skin);
                 bool gold = lamp || GoldenSigns.Special(skin);
-                if (goldApplied && !gold)
+                if (customFinish)
                 {
-                    goldApplied = false;
+                    customFinish = false;
+                    if (jack)
+                    {
+                        if (renderer.sharedMaterial == jack) renderer.sharedMaterial = originalShell;
+                        originalShell = jack = null;
+                    }
                     if (glitter) glitter.Remove();
                     renderer.GetPropertyBlock(Block, slot);
                     if (Block.GetTexture(BaseMap) == applied)
@@ -326,15 +367,33 @@ namespace CookiesScraps
                     renderer.GetPropertyBlock(original, slot);
                 if (Block.isEmpty)
                     renderer.GetPropertyBlock(Block);
-                if (lamp)
+                if (pizza)
                 {
-                    goldApplied = true;
+                    customFinish = true;
+                    PizzaSignMesh.Finish(Block);
+                }
+                else if (housing != null)
+                {
+                    customFinish = true;
+                    jack = housing.CarvedShell(renderer.sharedMaterial);
+                    if (jack)
+                    {
+                        originalShell = renderer.sharedMaterial;
+                        renderer.sharedMaterial = jack;
+                        Block.SetColor(Emission, on ? Ember : Color.black);
+                    }
+                    Block.SetColor("_BaseColor", Color.white);
+                    Block.SetFloat("_Smoothness", .32f);
+                }
+                else if (lamp)
+                {
+                    customFinish = true;
                     GoldenLamp.Polish(Block);
                 }
                 else if (gold)
                 {
                     if (!glitter) glitter = renderer.gameObject.AddComponent<SignGlitter>();
-                    goldApplied = true;
+                    customFinish = true;
                     glitter.Apply(renderer, Block, skin == GoldenSigns.Stop);
                 }
                 if (skin.Map) Block.SetTexture(BaseMap, skin.Map);

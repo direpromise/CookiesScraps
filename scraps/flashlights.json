@@ -1,22 +1,6 @@
 [
-  {
-    "type": "Flashlight",
-    "name": "BeamLight",
-    "texture": "Flashlight1.png"
-  },
-  {
-    "type": "Flashlight",
-    "name": "Sunset",
-    "texture": "Sunset.png"
-  },
-  {
-    "type": "ProFlashlight",
-    "name": "BeamLight Pro",
-    "texture": "ProFlashlight1.png"
-  },
-  {
-    "type": "ProFlashlight",
-    "name": "Sunset Pro",
-    "texture": "ProSunset.png"
-  }
+  { "type": "Flashlight", "name": "Scoop", "texture": "Scoop.png" },
+  { "type": "Flashlight", "name": "Jack", "texture": "Jack.png" },
+  { "type": "ProFlashlight", "name": "Scoop Pro", "texture": "ScoopPro.png" },
+  { "type": "ProFlashlight", "name": "Jack Pro", "texture": "JackPro.png" }
 ]

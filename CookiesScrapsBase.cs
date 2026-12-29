@@ -16,7 +16,7 @@ namespace CookiesScraps
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.17";
+        internal const string Version = "1.3.18";
 
         private static readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
@@ -31,6 +31,26 @@ namespace CookiesScraps
         internal static ConfigEntry<float> Glitter;
         private static ConfigEntry<string> preset;
         private const string Custom = "My chances";
+
+        private sealed class SkinPresets : AcceptableValueList<string>
+        {
+            internal SkinPresets(bool hasLights) : base(hasLights
+                ? new[] { Custom, "All skins", "Originals", "Signs only", "Flashlights only", "Cookie and Yeet", "Kirby and Pizza" }
+                : new[] { Custom, "All skins", "Originals", "Cookie and Yeet", "Kirby and Pizza" }) { }
+
+            // Preserve the sign choices of players upgrading from the bundled flashlight packs.
+            public override object Clamp(object value)
+            {
+                switch (value)
+                {
+                    case "Cookie and Sunset": return "Cookie and Yeet";
+                    case "Kirby and BeamLight": return "Kirby and Pizza";
+                    case "Signs only" when !IsValid(value): return "All skins";
+                    case "Flashlights only" when !IsValid(value): return "Originals";
+                    default: return base.Clamp(value);
+                }
+            }
+        }
 
         // Cosmetics still work on vanilla hosts and weekly challenge moons.
         internal static bool NormalHost => ClientRuntime.NormalHost;
@@ -53,13 +73,9 @@ namespace CookiesScraps
             var icons = Config.Bind("Appearance", "Variant hotbar icons", true,
                 "Show each shotgun, sign or flashlight design in the hotbar. Turn off to use the base game or RuntimeIcons sprite.");
             var stable = Config.Bind("Appearance", "Stable on vanilla hosts", false,
-                "Next lobby. Use matching designs for signs of the same type and value and ordinary flashlights of the same type across moves and reloads. Rare flashlights and shotguns roll per network ID. Match this setting with friends, including the host.");
+                "Next lobby. Match signs by type and value and ordinary flashlights by type across moves and reloads. Golden lights and shotguns roll per network ID. Match this setting with friends, including the host.");
             ShowNames = Config.Bind("Scanner", "Show sign names", true,
                 "Show the skin name on custom signs and golden shotguns. Prices and shared item names stay unchanged.");
-            preset = Config.Bind("Appearance", "Skin preset", Custom, new ConfigDescription(
-                "My chances uses your sliders. Other presets temporarily override them without changing the saved values.",
-                new AcceptableValueList<string>(Custom, "All skins", "Originals", "Signs only", "Flashlights only",
-                    "Cookie and Sunset", "Kirby and BeamLight")));
             Glitter = Config.Bind("Golden signs", "Glitter intensity", 1f, new ConfigDescription(
                 "Local sparkle size on rare signs. Zero switches off the effect.",
                 new AcceptableValueRange<float>(0f, 2f)));
@@ -89,19 +105,26 @@ namespace CookiesScraps
             ShotgunLayerVolume = Config.Bind("Golden shotgun", "Pack-a-Punch volume", 1.4f, new ConfigDescription(
                 "Local volume of the built-in Pack-a-Punch effect on golden shots. Set to zero to hear only the original shotgun blast.",
                 new AcceptableValueRange<float>(0f, 2f)));
-            var controls = new List<ConfigEntryBase> { preset, icons, stable, ShowNames, Glitter, HostBonus, Multiplier, OneHit, Statues, SyncStatues, Impact, SellStatues, StatueValue, Tracers, TracerDuration, ShotgunLayerVolume, Performance, Dust, ReloadSpark, ReloadVolume };
-            AddGroup("StopSign", "Stop signs", "StopSignTex", controls);
-            AddGroup("YieldSign", "Yield signs", "YieldSignTex", controls);
-            AddGroup("Flashlight", "Flashlights", "TinyFlashlightTex", controls);
-            AddGroup("ProFlashlight", "Pro-flashlights", "FlashlightTexture", controls);
-            ModMenu.Register(Logger, "Cosmetic sign, shotgun and flashlight skins. Use matching packs and chances to see the same designs.", controls.ToArray());
+            AddGroup("StopSign", "Stop signs", "StopSignTex");
+            AddGroup("YieldSign", "Yield signs", "YieldSignTex");
+            AddGroup("Flashlight", "Flashlights", "TinyFlashlightTex");
+            AddGroup("ProFlashlight", "Pro-flashlights", "FlashlightTexture");
 
             try
             {
                 LoadSkins(Path.Combine(Path.GetDirectoryName(Info.Location), ClientRuntime.FileName(folder.Value, "scraps")));
+                bool hasLights = Groups["Flashlight"].Skins.Count > 0 || Groups["ProFlashlight"].Skins.Count > 0;
+                preset = Config.Bind("Appearance", "Skin preset", Custom, new ConfigDescription(
+                    "My chances uses your sliders. Other presets temporarily override them without changing the saved values.",
+                    new SkinPresets(hasLights)));
+                var controls = new List<ConfigEntryBase> { preset, icons, stable, ShowNames, Glitter, HostBonus, Multiplier, OneHit, Statues, SyncStatues, Impact, SellStatues, StatueValue, Tracers, TracerDuration, ShotgunLayerVolume, Performance, Dust, ReloadSpark, ReloadVolume };
                 int count = 0;
                 foreach (var group in Groups.Values)
+                {
+                    if (group.Skins.Count > 0) controls.Add(group.Chance);
                     count += group.Skins.Count;
+                }
+                ModMenu.Register(Logger, "Cosmetic sign, shotgun and flashlight skins. Use matching packs and chances to see the same designs.", controls.ToArray());
                 if (count == 0)
                 {
                     Logger.LogWarning("No usable skins found. Keeping original appearances.");
@@ -136,13 +159,12 @@ namespace CookiesScraps
             }
         }
 
-        private void AddGroup(string type, string label, string map, List<ConfigEntryBase> controls)
+        private void AddGroup(string type, string label, string map)
         {
             var chance = Config.Bind("Custom skin chance", label + " (%)", 50, new ConfigDescription(
-                "Ordinary skins only. 0 keeps the original and 100 selects a custom skin. Rare gold rolls separately.",
+                "Only applies when ordinary skins are installed for this item. 0 keeps the original and 100 selects a custom skin. Rare gold rolls separately.",
                 new AcceptableValueRange<int>(0, 100)));
             Groups.Add(type, new SkinGroup(type, map, chance));
-            controls.Add(chance);
         }
 
         private static readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
@@ -212,27 +234,30 @@ namespace CookiesScraps
                 hash = VariantHotbar.Fingerprint(stream);
             switch (hash)
             {
-                case "CD6CC1A9C3FCAEA7A86CC21DC590A65F7E607C218FD5C2F1AB6456530E0D94BF":
-                    VariantHotbar.Register(map, "Flashlight", 0); break;
-                case "3366B5C3209F881A58B5F805F91EEB73A8A8D6E2B3730C05DEC0CD1EB5B5F7AF":
-                    VariantHotbar.Register(map, "Flashlight", 1); break;
-                case "C476D7750F6DDA48EDA6A3AB495530CCB7604D7D3693F571DB64D76A6D3ECFCB":
-                    VariantHotbar.Register(map, "ProFlashlight", 2); break;
-                case "BA1A86AF4F5C2FB21561A06A2FB73FF55A15936B759C4C814224BABFEF75A891":
-                    VariantHotbar.Register(map, "ProFlashlight", 3); break;
+                case "E765F7C446E955871988C3FD5E6D01D0404EC809D4ED397C5A288A4947AD458F":
+                    FlashlightMesh.Register(map, false, false, 4); break;
+                case "703152C404AC94C9239985D4609A6671799D2050D771D9FF7D1EF654CB9F0652":
+                    FlashlightMesh.Register(map, false, true, 5); break;
+                case "BE9CC0D51BEADB445D6ACDDA7C820786607B65852B656C2DE8ED0CFE5935D8F5":
+                    FlashlightMesh.Register(map, true, false, 6); break;
+                case "510ADEFAFCD9CEEE623549259545937CA7A0EACC753DD0C48FD79A69DC5B19E4":
+                    FlashlightMesh.Register(map, true, true, 7); break;
                 case "BD1CB39087D61182B9ED7F69DC43014F5EB6413C2DF9B64548E409656A1CEEBD":
-                    VariantHotbar.Register(map, "StopSign", 4); break;
+                    VariantHotbar.Register(map, "StopSign", 0); break;
                 case "97089926D21016E50668F9BA773275E5B004B4873489538935FE62CB90693CA3":
                     CookieSignMesh.Art = map;
                     map.filterMode = FilterMode.Point;
                     map.wrapMode = TextureWrapMode.Clamp;
                     map.anisoLevel = 0;
                     map.mipMapBias = -3;
-                    VariantHotbar.Register(map, "StopSign", 5); break;
+                    VariantHotbar.Register(map, "StopSign", 1); break;
                 case "29F0852BA4A61E2417F43DFBD3DA5DDA0EC77CA789BF40A0F44579FBA89DAFD2":
-                    VariantHotbar.Register(map, "YieldSign", 6); break;
-                case "90C81926D3056D7D4883EF8E71F9BFAD6604A94EDDB139E46CE465C443570EC5":
-                    VariantHotbar.Register(map, "YieldSign", 7); break;
+                    VariantHotbar.Register(map, "YieldSign", 2); break;
+                case "357E3CCCF6776C9F6774DA9474EE077CB2DC1C368232CA71132567420CA68FB1":
+                    PizzaSignMesh.Art = map;
+                    map.wrapMode = TextureWrapMode.Clamp;
+                    map.filterMode = FilterMode.Trilinear;
+                    VariantHotbar.Register(map, "YieldSign", 3); break;
             }
         }
 
@@ -250,17 +275,17 @@ namespace CookiesScraps
                     case "Originals": group.OverrideChance = 0; break;
                     case "Signs only": group.OverrideChance = sign ? 100 : 0; break;
                     case "Flashlights only": group.OverrideChance = sign ? 0 : 100; break;
-                    case "Cookie and Sunset":
-                    case "Kirby and BeamLight":
-                        bool sunset = preset.Value == "Cookie and Sunset";
-                        string design;
-                        switch (pair.Key)
+                    case "Cookie and Yeet":
+                    case "Kirby and Pizza":
+                        if (!sign)
                         {
-                            case "StopSign": design = sunset ? "Cookie Sign" : "Kirby Sign"; break;
-                            case "YieldSign": design = sunset ? "Yeet Sign" : "Starburst Sign"; break;
-                            case "ProFlashlight": design = sunset ? "Sunset Pro" : "BeamLight Pro"; break;
-                            default: design = sunset ? "Sunset" : "BeamLight"; break;
+                            group.OverrideChance = 0;
+                            break;
                         }
+                        bool cookie = preset.Value == "Cookie and Yeet";
+                        string design = pair.Key == "StopSign"
+                            ? (cookie ? "Cookie Sign" : "Kirby Sign")
+                            : (cookie ? "Yeet Sign" : "Pizza Sign");
                         // A custom pack missing the requested design still gets a stable skin.
                         group.Forced = group.Skins.Find(s => s.Name == design);
                         break;
@@ -304,6 +329,8 @@ namespace CookiesScraps
             GoldenLamp.Release();
             GoldenSigns.Release();
             CookieSignMesh.Release();
+            PizzaSignMesh.Release();
+            FlashlightMesh.Release();
             foreach (var texture in textures.Values)
                 Destroy(texture);
             textures.Clear();
