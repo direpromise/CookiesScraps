@@ -2,14 +2,15 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using CookiesShared;
+using HarmonyLib;
 using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
 
 namespace CookiesScraps
 {
-    // Only cosmetic data crosses this channel. The host chooses all bar IDs
-    // and poses. An unmodified host has no handler for the one-word request.
+    // Pose requests contain just a ticket. A scanner request adds the ID of
+    // one trophy. Older hosts ignore that longer request.
     internal sealed class TrophySync
     {
         private const string Request = "ChocolateCookies.Scraps.RequestPoses.v1";
@@ -54,8 +55,10 @@ namespace CookiesScraps
                     sync.registered = true;
                     net.OnClientDisconnectCallback += sync.Forget;
                 }
-                else if (!net.IsServer && CookiesScrapsBase.Statues.Value)
-                    __instance.StartCoroutine(sync.Join());
+                else if (!net.IsServer)
+                {
+                    if (CookiesScrapsBase.Statues.Value) __instance.StartCoroutine(sync.Join());
+                }
                 else current = null;
             }
             catch (Exception e) { End(); Warn(e); }
@@ -82,7 +85,8 @@ namespace CookiesScraps
             catch (Exception e) { pending = null; Warn(e); }
             while (Live && pending != null && pending.Count != 0 && remaining > 0 && Time.realtimeSinceStartup < expires)
                 yield return new WaitForSecondsRealtime(.5f);
-            if (current == this) End();
+            // Release the join snapshot but keep listening for price replies.
+            pending = null;
         }
 
         private void RequestExisting()
@@ -97,16 +101,42 @@ namespace CookiesScraps
                 pending[obj.NetworkObjectId] = bar;
             }
             if (pending == null) return;
-            ticket = unchecked(++sequence);
             remaining = Math.Min(pending.Count, TrophyService.MaxRecords);
             expires = Time.realtimeSinceStartup + Timeout;
-            messages.RegisterNamedMessageHandler(Reply, OnReply);
-            registered = true;
-            using (var w = new FastBufferWriter(sizeof(uint), Allocator.Temp))
+            ticket = SendRequest(null);
+        }
+
+        internal static void RequestPrice(TrophyItem view)
+        {
+            var sync = current;
+            if (sync == null || sync.host || !sync.Live || !sync.net.IsConnectedClient ||
+                view.Item.scrapValue != 0) return;
+            try { view.ScanTicket = sync.SendRequest(view.Item.NetworkObjectId); }
+            catch (Exception e) { Warn(e); }
+        }
+
+        private uint SendRequest(ulong? id)
+        {
+            if (!registered)
             {
-                w.WriteValueSafe(ticket);
+                messages.RegisterNamedMessageHandler(Reply, OnReply);
+                registered = true;
+            }
+            uint request = unchecked(++sequence);
+            using (var w = new FastBufferWriter(Header, Allocator.Temp))
+            {
+                w.WriteValueSafe(request);
+                if (id.HasValue) w.WriteValueSafe(id.Value);
                 messages.SendNamedMessage(Request, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableSequenced);
             }
+            return request;
+        }
+
+        private TrophyItem FindTrophy(ulong id)
+        {
+            if (!net.SpawnManager.SpawnedObjects.TryGetValue(id, out var obj) || !obj || !obj.IsSpawned ||
+                !obj.TryGetComponent<TrophyItem>(out var view) || !TrophyService.Bar(view.Item)) return null;
+            return view;
         }
 
         private void OnRequest(ulong sender, FastBufferReader r)
@@ -114,8 +144,18 @@ namespace CookiesScraps
             try
             {
                 if (!Live || !host || !CookiesScrapsBase.NormalHost || sender == NetworkManager.ServerClientId ||
-                    r.Length - r.Position != sizeof(uint) || !net.ConnectedClients.ContainsKey(sender) ||
-                    !served.Add(sender)) return;
+                    !net.ConnectedClients.ContainsKey(sender)) return;
+                int size = r.Length - r.Position;
+                if (size == Header)
+                {
+                    r.ReadValueSafe(out uint scan);
+                    r.ReadValueSafe(out ulong id);
+                    var trophy = FindTrophy(id);
+                    if (!trophy || !trophy.Item.NetworkObject.IsNetworkVisibleTo(sender)) return;
+                    SendReply(sender, scan, id, BitConverter.GetBytes(trophy.Item.scrapValue));
+                    return;
+                }
+                if (size != sizeof(uint) || !served.Add(sender)) return;
                 r.ReadValueSafe(out uint request);
                 var list = new List<TrophyItem>();
                 foreach (var view in TrophyItem.Active)
@@ -139,16 +179,21 @@ namespace CookiesScraps
                     view.Data == null || view.Data.Length < 13 || view.Data.Length > TrophyPose.Limit) continue;
                 try
                 {
-                    using (var w = new FastBufferWriter(Header + view.Data.Length, Allocator.Temp))
-                    {
-                        w.WriteValueSafe(request);
-                        w.WriteValueSafe(view.Item.NetworkObjectId);
-                        w.WriteBytesSafe(view.Data, view.Data.Length);
-                        messages.SendNamedMessage(Reply, sender, w, NetworkDelivery.ReliableFragmentedSequenced);
-                    }
+                    SendReply(sender, request, view.Item.NetworkObjectId, view.Data);
                 }
                 catch (Exception e) { Warn(e); yield break; }
                 yield return pause;
+            }
+        }
+
+        private void SendReply(ulong sender, uint request, ulong id, byte[] data)
+        {
+            using (var w = new FastBufferWriter(Header + data.Length, Allocator.Temp))
+            {
+                w.WriteValueSafe(request);
+                w.WriteValueSafe(id);
+                w.WriteBytesSafe(data, data.Length);
+                messages.SendNamedMessage(Reply, sender, w, NetworkDelivery.ReliableFragmentedSequenced);
             }
         }
 
@@ -157,13 +202,23 @@ namespace CookiesScraps
             try
             {
                 if (sender != NetworkManager.ServerClientId || !Live || host || net.IsServer ||
-                    !net.IsConnectedClient || pending == null || remaining <= 0 || Time.realtimeSinceStartup >= expires ||
-                    !CookiesScrapsBase.Statues.Value) return;
+                    !net.IsConnectedClient || !CookiesScrapsBase.Statues.Value) return;
                 int size = r.Length - r.Position - Header;
-                if (size < 13 || size > TrophyPose.Limit) return;
+                if (size != sizeof(int) && (size < 13 || size > TrophyPose.Limit)) return;
                 r.ReadValueSafe(out uint request);
-                if (request != ticket) return;
                 r.ReadValueSafe(out ulong id);
+                if (size == sizeof(int))
+                {
+                    r.ReadValueSafe(out int value);
+                    if (!CookiesScrapsBase.StatueValue.Description.AcceptableValues.IsValid(value)) return;
+                    var trophy = FindTrophy(id);
+                    // A despawned bar's replacement cannot inherit its ticket.
+                    if (!trophy || trophy.ScanTicket != request) return;
+                    trophy.ScanTicket = null;
+                    ShowPrice(trophy.Item, value);
+                    return;
+                }
+                if (pending == null || remaining <= 0 || Time.realtimeSinceStartup >= expires || request != ticket) return;
                 if (!pending.TryGetValue(id, out var bar)) return;
                 pending.Remove(id);
                 remaining--;
@@ -177,6 +232,39 @@ namespace CookiesScraps
                 TrophyService.Attach(bar, pose, null);
             }
             catch (Exception e) { Warn(e); }
+        }
+
+        private static void ShowPrice(GrabbableObject item, int value)
+        {
+            var node = item.GetComponentInChildren<ScanNodeProperties>(true);
+            if (!node || node.scrapValue != 0 || item.scrapValue != 0) return;
+            node.subText = $"Value: ${value}";
+            node.scrapValue = value;
+
+            // A scan started before the reply counted zero, but removing the
+            // node will subtract its new price. Count it once if already shown.
+            var hud = HUDManager.Instance;
+            if (!hud || node.nodeType != 2) return;
+            if (AccessTools.Field(typeof(HUDManager), "scanNodes")?.GetValue(hud)
+                is Dictionary<RectTransform, ScanNodeProperties> visible && visible.ContainsValue(node))
+                hud.totalScrapScanned += value;
+
+            // GoodItemScan replaces the vanilla list and keeps its own total.
+            if (!BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("TestAccount666.GoodItemScan", out var plugin)) return;
+            // The static scanner outlives the plugin's Unity component in v81.
+            var scanner = plugin.Instance?.GetType().GetField("scanner")?.GetValue(null);
+            if (scanner == null || !(scanner.GetType().GetField("activeNodes")?.GetValue(scanner) is IEnumerable active)) return;
+            var property = scanner.GetType().Assembly.GetType("GoodItemScan.ScannedNode")?.GetProperty("ScanNodeProperties");
+            foreach (var entry in active)
+            {
+                if (!ReferenceEquals(property?.GetValue(entry), node)) continue;
+                if (AccessTools.Field(scanner.GetType(), "_scannedNodesToRemove")?.GetValue(scanner)
+                    is IList leaving && leaving.Contains(entry)) return;
+                var tracker = AccessTools.Field(scanner.GetType(), "_scrapTracker")?.GetValue(scanner);
+                tracker?.GetType().GetMethod("AddScrap", new[] { typeof(ScanNodeProperties) })
+                    ?.Invoke(tracker, new object[] { node });
+                return;
+            }
         }
 
         private static void Warn(Exception e) => ClientRuntime.WarnOnce("Skipping optional statue sync.", e);

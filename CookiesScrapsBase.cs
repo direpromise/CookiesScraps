@@ -16,7 +16,7 @@ namespace CookiesScraps
     public sealed class CookiesScrapsBase : BaseUnityPlugin
     {
         private const string Id = "ChocolateCookies.CookiesScraps";
-        internal const string Version = "1.3.18";
+        internal const string Version = "1.3.19";
 
         private static readonly Harmony harmony = new Harmony(Id);
         internal static readonly Dictionary<string, SkinGroup> Groups = new Dictionary<string, SkinGroup>(StringComparer.Ordinal);
@@ -89,11 +89,11 @@ namespace CookiesScraps
             Statues = Config.Bind("Golden signs", "Midas statues", true,
                 "Show full-size gold victims that shrink into your hand on pickup. Turning this off shows standard gold bars for sellable statues.");
             SyncStatues = Config.Bind("Golden signs", "Sync statues on join", true,
-                "Next lobby. Share saved statue poses with joining CookiesScraps players and request them when joining. Both sides must enable this. Other players see regular gold bars.");
+                "Next lobby. Sync saved poses on join and ask the host for missing statue scanner prices. Both sides need this enabled. Vanilla players see regular gold bars.");
             SellStatues = Config.Bind("Golden signs", "Host sellable statues", true,
                 "While hosting, drop one collectible gold statue per enemy killed with a golden sign or shotgun. Crew bodies stay recoverable. Excludes challenge files.");
             StatueValue = Config.Bind("Golden signs", "Statue value", 150, new ConfigDescription(
-                "Base price before the Company buying rate. Guests may see $0 until the game supplies a value. Only the host sets the payout.",
+                "Host only. Base price for new statues before the Company buying rate. Guests with statue sync can see the host's price on their scanner.",
                 new AcceptableValueRange<int>(1, 1000)));
             Impact = Config.Bind("Golden signs", "Midas impact volume", .75f, new ConfigDescription(
                 "Local volume of the gold transformation sound for golden signs and shotguns. Set to zero for silence.", new AcceptableValueRange<float>(0f, 1f)));

@@ -12,6 +12,7 @@ namespace CookiesScraps
     {
         internal GrabbableObject Item;
         internal byte[] Data;
+        internal uint? ScanTicket;
         private static readonly Dictionary<GrabbableObject, TrophyItem> views =
             new Dictionary<GrabbableObject, TrophyItem>();
         internal static IEnumerable<TrophyItem> Active => views.Values;
@@ -186,6 +187,7 @@ namespace CookiesScraps
             views[Item] = this;
             CookiesScrapsBase.Statues.SettingChanged += Toggle;
             Toggle(null, null);
+            TrophySync.RequestPrice(this);
         }
 
         private void Toggle(object sender, EventArgs args)

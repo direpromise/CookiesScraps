@@ -1,3 +1,8 @@
+# 1.3.19
+
+- 🗿 Fixed fresh Midas trophies showing **$0** on your scanner when you join a friend. You’ll see the price the host set for that trophy, even if your own setting is different.
+- Update CookiesScraps on both sides and leave **Sync statues on join** on. Vanilla friends can still pick up and sell the gold bars. Payouts stay the same.
+
 # 1.3.18
 
 - 🍕 Replaced the Starburst Sign with the **Pizza Sign**, a 3D slice with melted cheese, pepperoni & a toasted crust.

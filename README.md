@@ -72,7 +72,7 @@ BONK! 🔔 Land a killing blow and watch them turn to shiny gold! The statue fal
 - Joined late and your friend's trophy collection looks like a pile of gold bars?? 👀 Update CookiesScraps on **both sides** and leave **Golden signs → Sync statues on join** enabled. It’s on by default. Rejoin to see the poses the host saved!
 - Got two Hoarding Bugs? Each one gets its own hotbar icon based on the pose it froze in. 🏆
 - You can still join without the mod! Vanilla players see regular gold bars. If either side turns sync off, guests can still see statues from kills they witnessed. You can pick up & sell the loot either way.
-- The scanner can show **$0** on a new drop if you aren't hosting. The Company still pays the host’s price at the current buying rate.
+- Seeing **$0** on a fresh trophy? Update CookiesScraps on both sides and leave **Sync statues on join** on. Your scanner asks the host for that statue’s price, even if you’ve picked different prices in your settings. Without sync you might still see **$0**, but the Company pays the host’s price either way.
 - Under **LethalConfig → CookiesScraps → Golden signs**, turn off **Host sellable statues** to keep the big statues for the round, or change **Statue value** for future drops. No statue drops in challenge saves or on vanilla hosts.
 - The bees and locusts get their own little golden swarm. 🐝
 - Want some peace and quiet? Turn down **Midas impact volume** in **LethalConfig → CookiesScraps → Golden signs**. **Midas statues** toggles the visuals separately.
@@ -81,7 +81,7 @@ Open **LethalConfig → CookiesScraps → Golden signs** to change the glitter, 
 
 ---
 
-# 👇 Currently added 👇 [1.3.18]
+# 👇 Currently added 👇 [1.3.19]
 
 ## 🛑 Stop Signs
 
